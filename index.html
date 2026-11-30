@@ -2390,6 +2390,310 @@ applyLang = function (l, persist) {
 };
 setup();
 try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOpen(); } catch (e) {}
+/* VCR check out (Part O) */
+/* ==========================================================================
+   Karma van page: VCR at check out (Part O, 29 Nov 2026).
+   Only active on  ?van=N&staff=1&co=1  (a team member opening the van VCR from Karma Ops check out).
+   Everything else on the page is untouched. This block wraps svRender and svCall from the staff page.
+   Flow: review the drawings, then "Walk around complete" or "I found more damage" (add marks, Continue),
+   then three end buttons: Print VCR report, Finish, Email. Print is never required.
+   The report is drawn here on two canvases (page 1 outside, page 2 inside) and sent as two JPEGs;
+   the script only wraps them in a PDF (the Apps Script converter cannot do grid, flex or inline SVG).
+   ========================================================================== */
+(function () {
+  var qs0 = new URLSearchParams(location.search);
+  if (qs0.get('co') !== '1' || qs0.get('staff') !== '1') return;
+  var co = { state: 'review', newIds: [], ph: {}, nPhotos: 0, photoBusy: false, so: null, jpegs: null, busy: false, msg: '' };
+  window.KARMA_CO = co;
+
+  /* ---------------- report drawing (two pages, 8.5 x 11 in at 150 dpi) ---------------- */
+  var PW = 1275, PH = 1650, PT = 150 / 72, MX = 68, MT = 57, MB = 45, CW = PW - 2 * MX;
+  var RED = '#DD2F2E', GREEN = '#1c8a4a', AMBER = '#c9760a', INK = '#1f1f1f', GREYT = '#666', LINE = '#e2ded8';
+  var FF = '"Helvetica Neue",Helvetica,Arial,sans-serif';
+  var RCOL = { dent: '#6a3fb5', scratch: '#d6262b', scrape: '#e07b00', chip: '#1f6fd1', crack: '#222222', broken: '#8b0000', other: '#6b6b6b', wsf: '#0f8a78', wsn: '#0f8a78' };
+  var RNAME = { dent: 'Dent or bump', scratch: 'Scratch', scrape: 'Scrape or scuff', chip: 'Paint chip', crack: 'Crack', broken: 'Broken or missing part',
+    other: 'Other damage or cluster', wsf: 'Windshield chip, filled', wsn: 'Windshield chip, not filled' };
+  var RVN = { dash: 'Inside: cab', living: 'Inside: living area', cargo: 'Inside: cargo and back doors', driver: 'Driver side', passenger: 'Passenger side',
+    roof: 'Roof', front: 'Front', rear: 'Rear', windshield: 'Windshield' };
+  var imgCache = {};
+  function loadImg(src) {
+    if (imgCache[src]) return imgCache[src];
+    imgCache[src] = new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('Picture did not load: ' + src)); }; im.src = src; });
+    return imgCache[src];
+  }
+  function fnt(pt, w) { return (w || 400) + ' ' + Math.round(pt * PT) + 'px ' + FF; }
+  function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  function txt(c, s, x, y, pt, w, col, al) { c.font = fnt(pt, w); c.fillStyle = col || INK; c.textAlign = al || 'left'; c.textBaseline = 'alphabetic'; c.fillText(s, x, y); }
+  function fit(c, s, maxw, pt, w) { c.font = fnt(pt, w); if (c.measureText(s).width <= maxw) return s; while (s.length > 1 && c.measureText(s + '...').width > maxw) s = s.slice(0, -1); return s + '...'; }
+  function wrap(c, s, maxw, pt, w) {
+    c.font = fnt(pt, w); var words = String(s).split(/\s+/), lines = [], cur = '';
+    words.forEach(function (wd) { var t = cur ? cur + ' ' + wd : wd; if (c.measureText(t).width > maxw && cur) { lines.push(cur); cur = wd; } else cur = t; });
+    if (cur) lines.push(cur); return lines;
+  }
+
+  function place(m) { var p = ''; try { p = vcrPlace({ view: m.view, x: m.x, y: m.y, square: m.square || 'A1' }); } catch (e) { p = m.square || ''; } return p || (RVN[m.view] || m.view); }
+
+  // One mark in the picture's own pixel space (same rules as the page: colour by type, size to scale in cm, number badge).
+  function drawMark(c, m, W, H, used) {
+    var x = m.x * W / 100, y = m.y * H / 100, u = W / (VCR_VIEW_CM[m.view] || 300), col = RCOL[m.type] || '#d6262b';
+    var L = Math.max(Number(m.size || 8) * u, 26), sw = Math.max(3.2, W / 150), t = m.type, r;
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = col; c.fillStyle = col; c.lineWidth = sw;
+    if (m.angle) { c.translate(x, y); c.rotate(m.angle * Math.PI / 180); c.translate(-x, -y); }
+    if (t === 'scratch') { c.beginPath(); c.moveTo(x - L / 2, y + L * 0.12); c.lineTo(x + L / 2, y - L * 0.12); c.stroke(); }
+    else if (t === 'scrape') { c.lineWidth = sw * 0.8; [-sw * 1.6, 0, sw * 1.6].forEach(function (d) { c.beginPath(); c.moveTo(x - L / 2, y + d + L * 0.1); c.lineTo(x + L / 2, y + d - L * 0.1); c.stroke(); }); }
+    else if (t === 'dent') { r = Math.max(L / 2, 13); c.globalAlpha = 0.14; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.globalAlpha = 1; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); }
+    else if (t === 'chip' || t === 'wsf') { r = Math.max(L / 2, 7); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+    else if (t === 'wsn') { r = Math.max(L / 2, 7); c.globalAlpha = 0.25; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.globalAlpha = 1; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); }
+    else if (t === 'crack') { c.beginPath(); c.moveTo(x - L / 2, y); c.lineTo(x - L / 6, y - L * 0.18); c.lineTo(x + L / 6, y + L * 0.18); c.lineTo(x + L / 2, y); c.stroke(); }
+    else if (t === 'broken') { r = Math.max(L / 2, 13); c.lineWidth = sw * 1.2; c.beginPath(); c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x - r, y + r); c.lineTo(x + r, y - r); c.stroke(); }
+    else { r = Math.max(L / 2, 16); c.beginPath(); c.moveTo(x - r * 0.4, y - r); c.lineTo(x - r, y - r); c.lineTo(x - r, y + r); c.lineTo(x - r * 0.4, y + r); c.moveTo(x + r * 0.4, y - r); c.lineTo(x + r, y - r); c.lineTo(x + r, y + r); c.lineTo(x + r * 0.4, y + r); c.stroke(); }
+    c.restore();
+    if (m.isNew) { c.save(); c.strokeStyle = GREEN; c.lineWidth = 6; c.setLineDash([10, 7]); c.beginPath(); c.arc(x, y, Math.max(L / 2, 18) + 16, 0, 7); c.stroke(); c.restore(); }
+    // number badge; marks on the same spot get their badges lined up side by side, never on top of each other
+    var br = 21, bx = x < W * 0.82 ? x + L / 2 + 22 : x - L / 2 - 22, by = y > 60 ? y - 24 : y + 28, k = 0;
+    function clash() { return used.some(function (p) { return Math.abs(p[0] - bx) < 2 * br + 2 && Math.abs(p[1] - by) < 2 * br + 2; }); }
+    while (clash() && k < 12) { k++; bx += (x < W * 0.82 ? 1 : -1) * (2 * br + 3); if (bx > W - br) { bx = W - br; by += 2 * br + 3; } }
+    used.push([bx, by]);
+    c.beginPath(); c.arc(bx, by, br, 0, 7); c.fillStyle = col; c.fill(); c.lineWidth = 2.5; c.strokeStyle = '#fff'; c.stroke();
+    c.font = '800 25px Arial'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(String(m.n), bx, by + 8.5);
+  }
+
+  // A card with the view name and the picture fitted into it, marks on top.
+  function drawView(c, imgs, key, view, x, y, w, h, marks) {
+    var im = imgs[key]; c.save(); rr(c, x, y, w, h, 10); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = LINE; c.lineWidth = 2; c.stroke(); c.restore();
+    txt(c, RVN[view].toUpperCase(), x + 10, y + 22, 7.5, 700, '#555');
+    var ax = x + 8, ay = y + 30, aw = w - 16, ah = h - 38, W = im.naturalWidth, H = im.naturalHeight, s = Math.min(aw / W, ah / H), ox = ax + (aw - W * s) / 2, oy = ay + (ah - H * s) / 2;
+    c.drawImage(im, ox, oy, W * s, H * s);
+    c.save(); c.beginPath(); c.rect(ox, oy, W * s, H * s); c.clip(); c.translate(ox, oy); c.scale(s, s);
+    var used = []; marks.filter(function (m) { return m.view === view; }).forEach(function (m) { drawMark(c, m, W, H, used); }); c.restore();
+  }
+  function sizeFor(imgs, key, w) { return w * imgs[key].naturalHeight / imgs[key].naturalWidth; }
+
+  function pin(c, x, y, n, col) {
+    c.beginPath(); c.arc(x, y, 18, 0, 7); c.fillStyle = col; c.fill();
+    c.font = '800 ' + Math.round(8 * PT) + 'px Arial'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), x, y + 1); c.textBaseline = 'alphabetic';
+  }
+  // Rows of the marks table. Returns the y after the last row.
+  function drawRows(c, list, x, y, w, rowH) {
+    list.forEach(function (m) {
+      pin(c, x + 18, y + 18, m.n, RCOL[m.type] || '#d6262b');
+      var tx = x + 48; txt(c, RNAME[m.type] || m.type, tx, y + 15, 9, 700);
+      if (m.isNew) { var tw = (c.measureText(RNAME[m.type] || m.type).width); rr(c, tx + tw + 8, y + 2, 52, 18, 4); c.fillStyle = GREEN; c.fill(); txt(c, 'NEW', tx + tw + 34, y + 16, 6.5, 800, '#fff', 'center'); }
+      txt(c, fit(c, place(m), w - 48 - 130, 8, 400), tx, y + 33, 8, 400, GREYT);
+      txt(c, vcrSizeWords(m.size), x + w, y + 20, 8, 400, '#444', 'right');
+      c.strokeStyle = '#ece8e2'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y + rowH); c.lineTo(x + w, y + rowH); c.stroke(); y += rowH;
+    });
+    return y;
+  }
+  function head(c, title, d, sub) {
+    txt(c, 'KARMA CAMPERVANS', MX, MT + 24, 10, 800, RED);
+    txt(c, title, MX, MT + 66, 19, 800);
+    txt(c, d.van, PW - MX, MT + 62, 30, 800, RED, 'right');
+    txt(c, sub, PW - MX, MT + 86, 8.5, 400, GREYT, 'right');
+    c.fillStyle = RED; c.fillRect(MX, MT + 100, CW, 5);
+    return MT + 108;
+  }
+  function foot(c, left, right) { var y = PH - MB - 4; txt(c, left, MX, y, 7.5, 400, '#777'); txt(c, right, PW - MX, y, 7.5, 400, '#777', 'right'); }
+
+  function splitRows(marks) {
+    var nw = marks.filter(function (m) { return m.isNew; }), old = marks.filter(function (m) { return !m.isNew; });
+    var rows = nw.concat(old).slice(0, 8).sort(function (a, b) { return a.n - b.n; });
+    return { rows: rows, rest: marks.filter(function (m) { return rows.indexOf(m) < 0; }) };
+  }
+  function page1(imgs, d) {
+    var cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; var c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, PW, PH);
+    var marks = d.marks, nw = marks.filter(function (m) { return m.isNew; }), g = 12, half = (CW - g) / 2;
+    var hHead = 108, hFacts = 62, hStat = 80, hR1 = 265, hR2 = 240, hSign = 70, hFoot = 20;
+    var frontW = 277, rows = splitRows(marks).rows, hRight = 24 + Math.max(1, rows.length) * 36 + 20 + 4 * 21 + 14 + 110;
+    var hR3 = Math.max(hRight, 30 + Math.max(sizeFor(imgs, 'front', frontW - 16), sizeFor(imgs, 'rear', frontW - 16)) + 8);
+    var parts = [hHead, hFacts, hStat, hR1, hR2, hR3, hSign, hFoot], total = parts.reduce(function (a, b) { return a + b; }, 0);
+    var gap = Math.max(6, (PH - MT - MB - total) / (parts.length - 1)), y = MT;
+    head(c, 'Vehicle Condition Report', d, d.model); y += hHead + gap;
+    // facts strip
+    var fw = (CW - 3 * 12) / 4;
+    [['Check out', d.when], ['Reservation', d.res || 'none on file'], ['Checked by', d.by], ['Location', d.loc || '']].forEach(function (f, i) {
+      var fx = MX + i * (fw + 12); rr(c, fx, y, fw, hFacts, 10); c.fillStyle = '#f5f3f0'; c.fill();
+      txt(c, f[0].toUpperCase(), fx + 14, y + 22, 7, 400, '#777'); txt(c, fit(c, f[1], fw - 28, 9.5, 700), fx + 14, y + 48, 9.5, 700);
+    }); y += hFacts + gap;
+    // status bar
+    rr(c, MX, y, CW, hStat, 14); c.fillStyle = nw.length ? AMBER : GREEN; c.fill();
+    c.beginPath(); c.arc(MX + 40, y + hStat / 2, 20, 0, 7); c.fillStyle = 'rgba(255,255,255,.22)'; c.fill();
+    txt(c, nw.length ? '!' : '✓', MX + 40, y + hStat / 2 + 11, 16, 800, '#fff', 'center');
+    txt(c, nw.length ? 'WALK AROUND DONE. ' + nw.length + ' NEW MARK' + (nw.length > 1 ? 'S' : '') + ' FOUND AT CHECK OUT.' : 'WALK AROUND COMPLETE. NO ADDITIONAL DAMAGE FOUND.', MX + 76, y + 34, 12.5, 800, '#fff');
+    txt(c, nw.length ? 'Added by a team member. Waiting for lead approval. Marked with a green dashed ring.' : "The marks below are the van's condition on this date. Nothing new was found.", MX + 76, y + 60, 8.5, 400, 'rgba(255,255,255,.95)');
+    y += hStat + gap;
+    drawView(c, imgs, 'driver', 'driver', MX, y, half, hR1, marks); drawView(c, imgs, 'passenger', 'passenger', MX + half + g, y, half, hR1, marks); y += hR1 + gap;
+    drawView(c, imgs, 'roof', 'roof', MX, y, half, hR2, marks); drawView(c, imgs, 'windshield', 'windshield', MX + half + g, y, half, hR2, marks); y += hR2 + gap;
+    // row 3: front, rear, list + legend + gauge
+    var ch = hR3; drawView(c, imgs, 'front', 'front', MX, y, frontW, Math.min(ch, 30 + sizeFor(imgs, 'front', frontW - 16) + 8), marks);
+    drawView(c, imgs, 'rear', 'rear', MX + frontW + g, y, frontW, Math.min(ch, 30 + sizeFor(imgs, 'rear', frontW - 16) + 8), marks);
+    var rx = MX + 2 * frontW + 2 * g, rw = PW - MX - rx, ry = y;
+    txt(c, ('DAMAGE ON THIS VAN (' + marks.length + ')'), rx, ry + 14, 8.5, 800, RED);
+    ry += 24;
+    if (!marks.length) { txt(c, 'No marks on file. The van is clean.', rx, ry + 20, 8, 400, GREYT); ry += 36; } else ry = drawRows(c, rows, rx, ry, rw, 36);
+    txt(c, marks.length > rows.length ? (marks.length - rows.length) + ' more marks continue on page 2.' : 'Every mark has photos on My Karma.', rx, ry + 12, 7.5, 400, '#777'); ry += 20;
+    var lg = ['dent', 'scratch', 'scrape', 'chip', 'crack', 'broken', 'other', 'wsf'];
+    lg.forEach(function (t, i) { var lx = rx + (i % 2) * (rw / 2), ly = ry + 12 + Math.floor(i / 2) * 21; c.beginPath(); c.arc(lx + 6, ly - 5, 6, 0, 7); c.fillStyle = RCOL[t]; c.fill(); txt(c, fit(c, RNAME[t], rw / 2 - 24, 7.5, 400), lx + 18, ly, 7.5, 400); });
+    ry += 4 * 21 + 14;
+    rr(c, rx, ry, rw, 110, 10); c.fillStyle = '#fdeceb'; c.fill();
+    var gi = imgs.gauge, gw = 150, gh = gw * gi.naturalHeight / gi.naturalWidth; c.save(); rr(c, rx + 10, ry + 55 - gh / 2, gw, gh, 6); c.clip(); c.drawImage(gi, rx + 10, ry + 55 - gh / 2, gw, gh); c.restore();
+    var gl = wrap(c, 'Damage gauge. Marks smaller than the red circle (25 mm, about a quarter) are normal wear and are not shown.', rw - gw - 38, 7.5, 400);
+    gl.forEach(function (s, i) { txt(c, s, rx + gw + 24, ry + 38 + i * 18, 7.5, i === 0 ? 700 : 400, '#555'); });
+    y += hR3 + gap;
+    // sign off lines
+    var sw3 = (CW - 2 * 22) / 3;
+    c.strokeStyle = '#d9d4cc'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(MX, y); c.lineTo(PW - MX, y); c.stroke();
+    [[d.by, 'Team member'], ['', 'Lead (new damage only)'], ['', 'Guest (optional)']].forEach(function (s, i) {
+      var sx = MX + i * (sw3 + 22); txt(c, fit(c, s[0], sw3, 11, 700), sx, y + 40, 11, 700); c.strokeStyle = '#333'; c.lineWidth = 2; c.beginPath(); c.moveTo(sx, y + 46); c.lineTo(sx + sw3, y + 46); c.stroke();
+      txt(c, s[1].toUpperCase(), sx, y + 62, 7, 400, '#777');
+    });
+    foot(c, 'Karma Campervans 1-877-312-3037 hello@karmacampervans.com', 'Inside views on page 2');
+    return cv;
+  }
+
+  function page2(imgs, d) {
+    var cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; var c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, PW, PH);
+    var marks = d.marks, ins = marks.filter(function (m) { return ['dash', 'living', 'cargo'].indexOf(m.view) >= 0; }), more = splitRows(marks).rest.filter(function (m) { return ins.indexOf(m) < 0; });
+    var g = 12, half = (CW - g) / 2, y = head(c, 'Inside the van', d, d.model + ', page 2 of 2') + 16, k = d.layout === '4' ? '4' : '2';
+    var kl = 'living' + k, kc = 'cargo' + k, hTop = 470;
+    drawView(c, imgs, 'dash', 'dash', MX, y, half, hTop, marks); drawView(c, imgs, kl, 'living', MX + half + g, y, half, hTop, marks); y += hTop + g;
+    drawView(c, imgs, kc, 'cargo', MX, y, CW, 345, marks); y += 345 + 26;
+    function section(title, list) {
+      var lim = Math.floor((PH - MB - 30 - y - 26) / 36); if (lim < 1) return;
+      txt(c, title, MX, y + 12, 8.5, 800, RED); y += 24;
+      var shown = list.slice(0, lim); y = drawRows(c, shown, MX, y, CW, 36);
+      if (list.length > shown.length) { txt(c, (list.length - shown.length) + ' more marks are on file. See My Karma or the staff page.', MX, y + 14, 7.5, 400, '#777'); y += 22; } y += 10;
+    }
+    section(ins.length ? ins.length + ' MARK' + (ins.length > 1 ? 'S' : '') + ' INSIDE THIS VAN' : 'NO MARKS INSIDE THIS VAN', ins);
+    if (more.length) section('MORE MARKS ON THE OUTSIDE (CONTINUED FROM PAGE 1)', more);
+    foot(c, d.van + ' | ' + d.when + ' | Reservation ' + (d.res || 'none on file'), 'Karma Campervans 1-877-312-3037');
+    return cv;
+  }
+
+  // d = { van, model, when, res, by, loc, layout, marks:[{n,view,type,x,y,size,angle,square,isNew}] } -> Promise of [jpeg1, jpeg2]
+  function buildReport(d) {
+    var k = d.layout === '4' ? '4' : '2', need = { driver: 'driver', passenger: 'passenger', front: 'front', rear: 'rear', windshield: 'windshield', gauge: 'gauge', dash: 'dash' };
+    var srcs = { driver: 'vcr/driver.jpg', passenger: 'vcr/passenger.jpg', front: 'vcr/front.jpg', rear: 'vcr/rear.jpg', windshield: 'vcr/windshield.jpg', roof: 'vcr/roof.svg', gauge: 'vcr/gauge.jpg', dash: 'vcr/dash.jpg' };
+    srcs['living' + k] = 'vcr/living' + k + '.jpg'; srcs['cargo' + k] = 'vcr/cargo' + k + '.jpg';
+    var keys = Object.keys(srcs), imgs = {};
+    return Promise.all(keys.map(function (kk) { return loadImg(srcs[kk]).then(function (im) { imgs[kk] = im; }); })).then(function () {
+      return [page1(imgs, d).toDataURL('image/jpeg', 0.88), page2(imgs, d).toDataURL('image/jpeg', 0.88)];
+    });
+  }
+  window.karmaCoBuildReport = buildReport;
+
+  /* ---------------- check out screens ---------------- */
+  function reportData() {
+    var d = sv.data, so = co.so || {}, act = d.marks.filter(function (m) { return m.status === 'Active' || m.status === 'Disputed' || co.newIds.indexOf(m.id) >= 0; })
+      .filter(function (m) { return m.view && m.x != null; });
+    var maxN = act.reduce(function (a, m) { return Math.max(a, m.n || 0); }, 0);
+    act.sort(function (a, b) { return (a.n || 999) - (b.n || 999); });
+    var list = act.map(function (m) { var isNew = co.newIds.indexOf(m.id) >= 0; return { n: isNew ? 0 : m.n, view: m.view, type: m.type, x: m.x, y: m.y, size: m.size, angle: m.angle, square: m.square, isNew: isNew }; });
+    list.forEach(function (m) { if (!m.n) m.n = ++maxN; });
+    return { van: so.label || ('K' + VAN), model: so.model || '', when: so.when || '', res: so.reservation || '', by: so.by || d.who.name, loc: so.location || '', layout: d.layout || so.layout || '2', marks: list };
+  }
+  function getJpegs() { if (co.jpegs) return Promise.resolve(co.jpegs); return buildReport(reportData()).then(function (j) { co.jpegs = j; return j; }); }
+
+  var svRender0 = svRender;
+  svRender = function () { svRender0(); coScreen(); };
+  var svCall0 = svCall;
+  svCall = function (fn, args, ok) {
+    if (fn === 'staffSaveMark' && args[2] && !args[2].id) {
+      fn = 'staffCoSaveMark'; var ok0 = ok;
+      ok = function (r) { if (r && r.id) co.newIds.push(r.id); co.state = 'found'; co.jpegs = null; ok0(r); };
+    }
+    svCall0(fn, args, ok);
+  };
+  function btn(label, cls, fn) { var b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.onclick = fn; return b; }
+  function say(m) { co.msg = m; var e = document.getElementById('coMsg'); if (e) e.textContent = m; }
+  function coScreen() {
+    var body = $('svBody'); if (!body || !sv.data) return;
+    var old = document.getElementById('coBox'); if (old) old.remove();
+    document.querySelector('#staffvcr h1').textContent = 'Check out: condition report';
+    var box = el('div'); box.id = 'coBox';
+    var bar = el('div', '', 'STAFF CHECK OUT REVIEW, K' + VAN + ', ' + sv.data.who.name);
+    bar.style.cssText = 'background:#1c8a4a;color:#fff;font-weight:800;font-size:18px;text-align:center;padding:14px 10px;border-radius:10px;margin:8px 0;letter-spacing:.02em';
+    box.appendChild(bar);
+    var nNew = co.newIds.length;
+    if (co.state === 'review') {
+      box.appendChild(el('p', '', 'Check each mark against the van, then tap one button.'));
+      box.appendChild(btn('Walk around complete, no new damage', 'primary', function () { coSign(); }));
+      box.appendChild(btn('I found more damage', '', function () { co.state = 'found'; svRender(); try { $('svDraw').scrollIntoView({ block: 'start' }); } catch (x) {} }));
+    } else if (co.state === 'found') {
+      var f = el('div', 'svrow'); f.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:10px;margin:8px 0';
+      f.appendChild(el('b', '', 'Damage found at check out'));
+      f.appendChild(el('div', 'muted', 'Tap the drawing, pick the type and size, add a note, then Save. A lead approves it. When all marks are saved, tap Continue.'));
+      f.appendChild(el('div', '', nNew ? nNew + ' mark' + (nNew > 1 ? 's' : '') + ' saved.' : 'No marks saved yet.'));
+      co.newIds.forEach(function (mid, i) {
+        var r = el('div', ''); r.style.cssText = 'border-top:1px solid #ddd;margin-top:8px;padding-top:8px';
+        var th = co.ph[mid] || [];
+        r.appendChild(el('b', '', 'Mark ' + (i + 1) + ': ' + th.length + ' photo' + (th.length === 1 ? '' : 's') + ' (optional)'));
+        var strip = el('div', ''); strip.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:6px 0';
+        th.forEach(function (u) { var im = el('img'); im.src = u; im.alt = 'Photo'; im.style.cssText = 'width:64px;height:64px;object-fit:cover;border-radius:6px'; strip.appendChild(im); });
+        r.appendChild(strip);
+        var fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*'; fi.setAttribute('capture', 'environment'); fi.style.display = 'none';
+        fi.onchange = function () { var fl = this.files && this.files[0]; if (fl) coPhoto(mid, fl); this.value = ''; };
+        r.appendChild(fi); r.appendChild(btn('Add photo', '', function () { fi.click(); }));
+        f.appendChild(r);
+      });
+      f.appendChild(btn('Continue', 'primary', function () { if (!co.newIds.length) { say('Save a mark first, or tap Back.'); return; } coSign(); }));
+      f.appendChild(btn('Back', '', function () { co.state = 'review'; svRender(); }));
+      box.appendChild(f);
+    } else {
+      var so = co.so || {};
+      var ok = el('div', 'svrow'); ok.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:10px;margin:8px 0';
+      ok.appendChild(el('b', '', nNew ? 'Walk around done. ' + nNew + ' new mark' + (nNew > 1 ? 's' : '') + ' sent for approval.' : 'Walk around complete. No new damage.'));
+      ok.appendChild(el('div', 'muted', 'Recorded ' + (so.when || '') + (so.reservation ? ', reservation ' + so.reservation : '') + '. Printing is optional.'));
+      box.appendChild(ok);
+      box.appendChild(btn('Print VCR report', 'primary', coPrint));
+      var mail = document.createElement('input'); mail.type = 'email'; mail.id = 'coMail'; mail.placeholder = 'Email address'; mail.value = co.mail || '';
+      mail.oninput = function () { co.mail = this.value; }; mail.style.cssText = 'width:100%;font-size:16px;padding:8px;margin:8px 0 4px;box-sizing:border-box';
+      box.appendChild(mail); box.appendChild(btn('Email the report', '', coEmail));
+      box.appendChild(btn('Finish', '', function () { var u = (window.KARMA_CFG && window.KARMA_CFG.floorUrl) || ''; if (u) location.href = u; else say('Finished. Close this page.'); }));
+    }
+    var m = el('div', 'err', co.msg || ''); m.id = 'coMsg'; box.appendChild(m);
+    body.insertBefore(box, body.firstChild);
+  }
+  function coPhoto(mid, file) {
+    if (co.photoBusy) { say('Photo still uploading.'); return; }
+    co.photoBusy = true; say('Uploading photo...');
+    shrinkPhoto(file, function (data) {
+      google.script.run.withSuccessHandler(function (r) {
+        co.photoBusy = false; if (!r || !r.ok) { say('Photo failed. Add it again.'); return; }
+        (co.ph[mid] = co.ph[mid] || []).push(data); co.nPhotos++; say(''); coScreen();
+      }).withFailureHandler(function (e) { co.photoBusy = false; say((e && e.message) || 'Photo failed. Add it again.'); }).staffCoPhoto(sv.tok, VAN, mid, data);
+    }, function () { co.photoBusy = false; say('Photo unreadable.'); });
+  }
+  function coSign() {
+    if (co.busy) return; co.busy = true; say('Saving...');
+    svCall('staffCoSignoff', [sv.tok, VAN, { found: co.newIds.slice() }], function (r) { co.busy = false; co.so = r; co.state = 'done'; co.jpegs = null; say(''); svRender(); try { window.scrollTo(0, 0); } catch (x) {} });
+  }
+  function b64Blob(b64, type) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: type }); }
+  function coPrint() {
+    if (co.busy) return; co.busy = true; say('Making the report...');
+    getJpegs().then(function (j) {
+      svCall('staffCoPdf', [sv.tok, VAN, co.so.signoff_id, j], function (r) {
+        co.busy = false; if (!r || !r.b64) { say('Report failed. Try again.'); return; }
+        var url = URL.createObjectURL(b64Blob(r.b64, 'application/pdf')); var msg = document.getElementById('coMsg'); msg.textContent = '';
+        var a = el('a', 'btn primary', 'Open the PDF to print or save'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; msg.appendChild(a);
+        try { window.open(url, '_blank'); } catch (x) {}
+      });
+    }).catch(function (e) { co.busy = false; say('Report failed: ' + e.message); });
+  }
+  function coEmail() {
+    var to = String(co.mail || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) { say('Enter a valid email.'); return; }
+    if (co.busy) return; co.busy = true; say('Sending...');
+    getJpegs().then(function (j) {
+      svCall('staffCoEmail', [sv.tok, VAN, co.so.signoff_id, to, j], function (r) {
+        co.busy = false; say(r && r.ok ? (r.redirected ? 'Test mode: sent to ' + r.sentTo + ' only, not to ' + to + '.' : 'Sent to ' + r.sentTo + '.') : 'It did not send. Try again.');
+      });
+    }).catch(function (e) { co.busy = false; say('Report failed: ' + e.message); });
+  }
+  // The first staffVcr answer may arrive before this block ran; draw the check out screen now if so.
+  if (sv && sv.data) svRender();
+})();
+
 </script>
 <script>
 /* ==========================================================================
