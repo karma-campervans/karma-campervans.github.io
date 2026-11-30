@@ -2403,7 +2403,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
 (function () {
   var qs0 = new URLSearchParams(location.search);
   if (qs0.get('co') !== '1' || qs0.get('staff') !== '1') return;
-  var co = { state: 'review', newIds: [], ph: {}, nPhotos: 0, photoBusy: false, so: null, jpegs: null, busy: false, msg: '' };
+  var co = { state: 'review', newIds: [], ph: {}, nPhotos: 0, photoBusy: false, so: null, jpegs: null, busy: false, msg: '', pad: {}, tick: {}, typed: {}, sig: null };
   window.KARMA_CO = co;
 
   /* ---------------- report drawing (two pages, 8.5 x 11 in at 150 dpi) ---------------- */
@@ -2519,7 +2519,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     rr(c, MX, y, CW, hStat, 14); c.fillStyle = nw.length ? AMBER : GREEN; c.fill();
     c.beginPath(); c.arc(MX + 40, y + hStat / 2, 20, 0, 7); c.fillStyle = 'rgba(255,255,255,.22)'; c.fill();
     txt(c, nw.length ? '!' : '✓', MX + 40, y + hStat / 2 + 11, 16, 800, '#fff', 'center');
-    txt(c, nw.length ? 'WALK AROUND DONE. ' + nw.length + ' NEW MARK' + (nw.length > 1 ? 'S' : '') + ' FOUND AT CHECK OUT.' : 'WALK AROUND COMPLETE. NO ADDITIONAL DAMAGE FOUND.', MX + 76, y + 34, 12.5, 800, '#fff');
+    txt(c, nw.length ? 'NEW DAMAGE FOUND: ' + nw.length + ' MARK' + (nw.length > 1 ? 'S' : '') : 'WALK AROUND DONE. NOTHING NEW.', MX + 76, y + 34, 12.5, 800, '#fff');
     txt(c, nw.length ? 'Added by a team member. Waiting for lead approval. Marked with a green dashed ring.' : "The marks below are the van's condition on this date. Nothing new was found.", MX + 76, y + 60, 8.5, 400, 'rgba(255,255,255,.95)');
     y += hStat + gap;
     drawView(c, imgs, 'driver', 'driver', MX, y, half, hR1, marks); drawView(c, imgs, 'passenger', 'passenger', MX + half + g, y, half, hR1, marks); y += hR1 + gap;
@@ -2543,8 +2543,13 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     // sign off lines
     var sw3 = (CW - 2 * 22) / 3;
     c.strokeStyle = '#d9d4cc'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(MX, y); c.lineTo(PW - MX, y); c.stroke();
-    [[d.by, 'Team member'], ['', 'Lead (new damage only)'], ['', 'Guest (optional)']].forEach(function (s, i) {
-      var sx = MX + i * (sw3 + 22); txt(c, fit(c, s[0], sw3, 11, 700), sx, y + 40, 11, 700); c.strokeStyle = '#333'; c.lineWidth = 2; c.beginPath(); c.moveTo(sx, y + 46); c.lineTo(sx + sw3, y + 46); c.stroke();
+    var sg = d.sig || {};
+    [[d.by, 'Team member', sg.staff], ['', 'Lead (new damage only)', null], ['', 'Guest', sg.guest]].forEach(function (s, i) {
+      var sx = MX + i * (sw3 + 22), who = s[2];
+      if (who && who.png && imgs['sig_' + i]) { var si = imgs['sig_' + i], sh = Math.min(40, sw3 * si.naturalHeight / si.naturalWidth), sw = sh * si.naturalWidth / si.naturalHeight; c.drawImage(si, sx, y + 44 - sh, sw, sh); }
+      else if (who && who.name) txt(c, fit(c, who.name + ' (typed)', sw3, 11, 700), sx, y + 40, 11, 700);
+      else txt(c, fit(c, s[0], sw3, 11, 700), sx, y + 40, 11, 700);
+      c.strokeStyle = '#333'; c.lineWidth = 2; c.beginPath(); c.moveTo(sx, y + 46); c.lineTo(sx + sw3, y + 46); c.stroke();
       txt(c, s[1].toUpperCase(), sx, y + 62, 7, 400, '#777');
     });
     foot(c, 'Karma Campervans 1-877-312-3037 hello@karmacampervans.com', 'Inside views on page 2');
@@ -2576,6 +2581,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     var srcs = { driver: 'vcr/driver.jpg', passenger: 'vcr/passenger.jpg', front: 'vcr/front.jpg', rear: 'vcr/rear.jpg', windshield: 'vcr/windshield.jpg', roof: 'vcr/roof.svg', gauge: 'vcr/gauge.jpg', dash: 'vcr/dash.jpg' };
     srcs['living' + k] = 'vcr/living' + k + '.jpg'; srcs['cargo' + k] = 'vcr/cargo' + k + '.jpg';
     var keys = Object.keys(srcs), imgs = {};
+    var sg0 = d.sig || {}; if (sg0.staff && sg0.staff.png) { srcs.sig_0 = sg0.staff.png; keys.push('sig_0'); } if (sg0.guest && sg0.guest.png) { srcs.sig_2 = sg0.guest.png; keys.push('sig_2'); }
     return Promise.all(keys.map(function (kk) { return loadImg(srcs[kk]).then(function (im) { imgs[kk] = im; }); })).then(function () {
       return [page1(imgs, d).toDataURL('image/jpeg', 0.88), page2(imgs, d).toDataURL('image/jpeg', 0.88)];
     });
@@ -2590,7 +2596,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     act.sort(function (a, b) { return (a.n || 999) - (b.n || 999); });
     var list = act.map(function (m) { var isNew = co.newIds.indexOf(m.id) >= 0; return { n: isNew ? 0 : m.n, view: m.view, type: m.type, x: m.x, y: m.y, size: m.size, angle: m.angle, square: m.square, isNew: isNew }; });
     list.forEach(function (m) { if (!m.n) m.n = ++maxN; });
-    return { van: so.label || ('K' + VAN), model: so.model || '', when: so.when || '', res: so.reservation || '', by: so.by || d.who.name, loc: so.location || '', layout: d.layout || so.layout || '2', marks: list };
+    return { van: so.label || ('K' + VAN), model: so.model || '', when: so.when || '', res: so.reservation || '', by: so.by || d.who.name, loc: so.location || '', layout: d.layout || so.layout || '2', marks: list, sig: co.sig || {} };
   }
   function getJpegs() { if (co.jpegs) return Promise.resolve(co.jpegs); return buildReport(reportData()).then(function (j) { co.jpegs = j; return j; }); }
 
@@ -2617,8 +2623,13 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     var nNew = co.newIds.length;
     if (co.state === 'review') {
       box.appendChild(el('p', '', 'Check each mark against the van, then tap one button.'));
-      box.appendChild(btn('Walk around complete, no new damage', 'primary', function () { coSign(); }));
+      box.appendChild(btn('Walk around complete, no new damage', 'primary', function () { co.state = 'sign'; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }));
       box.appendChild(btn('I found more damage', '', function () { co.state = 'found'; svRender(); try { $('svDraw').scrollIntoView({ block: 'start' }); } catch (x) {} }));
+    } else if (co.state === 'sign') {
+      box.appendChild(el('p', '', 'Two signatures finish the walk around. Guest first, then the team member. Sign with a finger.'));
+      [['guest', 'Guest signs here'], ['staff', 'Team member signs here']].forEach(function (w) { box.appendChild(sigBlock(w[0], w[1])); });
+      box.appendChild(btn('Sign off', 'primary', function () { coSigned(); }));
+      box.appendChild(btn('Back', '', function () { co.state = nNew ? 'found' : 'review'; svRender(); }));
     } else if (co.state === 'found') {
       var f = el('div', 'svrow'); f.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:10px;margin:8px 0';
       f.appendChild(el('b', '', 'Damage found at check out'));
@@ -2636,7 +2647,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
         r.appendChild(fi); r.appendChild(btn('Add photo', '', function () { fi.click(); }));
         f.appendChild(r);
       });
-      f.appendChild(btn('Continue', 'primary', function () { if (!co.newIds.length) { say('Save a mark first, or tap Back.'); return; } coSign(); }));
+      f.appendChild(btn('Continue', 'primary', function () { if (!co.newIds.length) { say('Save a mark first, or tap Back.'); return; } co.state = 'sign'; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }));
       f.appendChild(btn('Back', '', function () { co.state = 'review'; svRender(); }));
       box.appendChild(f);
     } else {
@@ -2654,6 +2665,52 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     var m = el('div', 'err', co.msg || ''); m.id = 'coMsg'; box.appendChild(m);
     body.insertBefore(box, body.firstChild);
   }
+  // ---- signature pads (Part R). One pad per signer; fallback is a tick plus a typed name.
+  function sigBlock(who, label) {
+    var wrap = el('div', ''); wrap.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:10px;margin:10px 0';
+    wrap.appendChild(el('b', '', label));
+    var cv = document.createElement('canvas'); cv.width = 720; cv.height = 240; cv.id = 'pad_' + who;
+    cv.style.cssText = 'width:100%;height:auto;aspect-ratio:3/1;background:#fafafa;border:1px dashed #999;border-radius:8px;touch-action:none;display:block;margin:8px 0';
+    var cx = cv.getContext('2d'); cx.lineWidth = 5; cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = '#111';
+    if (co.pad[who]) { var im = new Image(); im.onload = function () { cx.drawImage(im, 0, 0, 720, 240); }; im.src = co.pad[who]; }
+    var drawing = false, last = null;
+    function pos(e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * 720 / r.width, y: (e.clientY - r.top) * 240 / r.height }; }
+    cv.addEventListener('pointerdown', function (e) { e.preventDefault(); drawing = true; last = pos(e); try { cv.setPointerCapture(e.pointerId); } catch (x) {} cx.beginPath(); cx.arc(last.x, last.y, 2.5, 0, 7); cx.fillStyle = '#111'; cx.fill(); co.pad[who] = 'ink'; });
+    cv.addEventListener('pointermove', function (e) { if (!drawing) return; e.preventDefault(); var p = pos(e); cx.beginPath(); cx.moveTo(last.x, last.y); cx.lineTo(p.x, p.y); cx.stroke(); last = p; });
+    function up() { if (!drawing) return; drawing = false; try { co.pad[who] = cv.toDataURL('image/png'); } catch (x) {} }
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    wrap.appendChild(cv);
+    wrap.appendChild(btn('Clear', '', function () { cx.clearRect(0, 0, 720, 240); co.pad[who] = null; }));
+    var fb = el('div', ''); fb.style.cssText = 'margin-top:8px';
+    var tg = el('a', '', 'Pad not working? Tick and type a name instead'); tg.href = '#'; tg.style.cssText = 'font-size:14px;display:inline-block;margin:6px 0';
+    var box2 = el('div', ''); box2.style.display = co.tick[who] ? 'block' : 'none';
+    var lab = document.createElement('label'); lab.style.cssText = 'display:flex;gap:8px;align-items:center;margin:6px 0';
+    var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!co.tick[who]; cb.onchange = function () { co.tick[who] = this.checked; };
+    lab.appendChild(cb); lab.appendChild(el('span', '', who === 'guest' ? 'I checked the van against this report and it matches.' : 'I walked around the van with the guest.'));
+    var nm = document.createElement('input'); nm.type = 'text'; nm.maxLength = 80; nm.placeholder = 'Type full name'; nm.value = co.typed[who] || '';
+    nm.oninput = function () { co.typed[who] = this.value; }; nm.style.cssText = 'width:100%;font-size:16px;padding:8px;box-sizing:border-box';
+    box2.appendChild(lab); box2.appendChild(nm);
+    tg.onclick = function (e) { e.preventDefault(); box2.style.display = box2.style.display === 'none' ? 'block' : 'none'; if (box2.style.display === 'none') co.tick[who] = false; else { co.tick[who] = cb.checked; } };
+    fb.appendChild(tg); fb.appendChild(box2); wrap.appendChild(fb);
+    return wrap;
+  }
+  function shrinkPad(png, cb) { // 720x240 pad to a small transparent PNG for the report
+    var im = new Image(); im.onload = function () { var c = document.createElement('canvas'); c.width = 360; c.height = 120; c.getContext('2d').drawImage(im, 0, 0, 360, 120); cb(c.toDataURL('image/png')); }; im.src = png;
+  }
+  function coSigned() {
+    var who = ['guest', 'staff'], out = {}, bad = '';
+    who.forEach(function (w) {
+      var inked = co.pad[w] && co.pad[w] !== 'ink', typed = co.tick[w] && String(co.typed[w] || '').trim().length >= 2;
+      if (inked) out[w] = { png: co.pad[w] }; else if (typed) out[w] = { name: String(co.typed[w]).trim() };
+      else if (!bad) bad = (w === 'guest' ? 'The guest needs to sign, or tick and type a name.' : 'The team member needs to sign, or tick and type a name.');
+    });
+    if (bad) { say(bad); return; }
+    var todo = who.filter(function (w) { return out[w].png; });
+    (function next(i) {
+      if (i >= todo.length) { co.sig = out; coSign(); return; }
+      shrinkPad(out[todo[i]].png, function (small) { out[todo[i]].png = small; next(i + 1); });
+    })(0);
+  }
   function coPhoto(mid, file) {
     if (co.photoBusy) { say('Photo still uploading.'); return; }
     co.photoBusy = true; say('Uploading photo...');
@@ -2664,9 +2721,10 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       }).withFailureHandler(function (e) { co.photoBusy = false; say((e && e.message) || 'Photo failed. Add it again.'); }).staffCoPhoto(sv.tok, VAN, mid, data);
     }, function () { co.photoBusy = false; say('Photo unreadable.'); });
   }
+  function sigNote() { var s = co.sig || {}; function f(w) { var x = s[w]; return x ? (x.png ? 'pad' : 'typed ' + String(x.name || '').slice(0, 40)) : 'none'; } return 'guest ' + f('guest') + '; staff ' + f('staff'); }
   function coSign() {
     if (co.busy) return; co.busy = true; say('Saving...');
-    svCall('staffCoSignoff', [sv.tok, VAN, { found: co.newIds.slice() }], function (r) { co.busy = false; co.so = r; co.state = 'done'; co.jpegs = null; say(''); svRender(); try { window.scrollTo(0, 0); } catch (x) {} });
+    svCall('staffCoSignoff', [sv.tok, VAN, { found: co.newIds.slice(), sig: sigNote() }], function (r) { co.busy = false; co.so = r; co.state = 'done'; co.jpegs = null; say(''); svRender(); try { window.scrollTo(0, 0); } catch (x) {} });
   }
   function b64Blob(b64, type) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: type }); }
   function coPrint() {
