@@ -1953,7 +1953,7 @@ var openPickupOld = openPickup;
 openPickup = function () {
   if (!vcrOn()) { openPickupOld(); return; }
   fillInstr('puInstr', PICKUP_BULLETS);
-  $('bReviewed').style.display = 'none'; $('bFound').disabled = true; $('puErr').textContent = '';
+  $('bReviewed').style.display = 'none'; $('bFound').disabled = true; $('bMatch').disabled = false; $('puErr').textContent = '';
   $('puSign').style.display = 'none'; $('puSigned').style.display = 'none';
   var b = $('puBody'); clear(b); b.appendChild(el('div', 'spin'));
   vcrLoad(function (r) {
@@ -1974,7 +1974,7 @@ function vcrMatch() {
   $('puErr').textContent = '';
   askKm(function () {
     $('bMatch').disabled = true;
-    google.script.run.withSuccessHandler(function () { $('bMatch').disabled = false; sendSimple('Pick Up', 'REVIEWED'); })
+    google.script.run.withSuccessHandler(function () { sendSimple('Pick Up', 'REVIEWED'); })
       .withFailureHandler(function (e) { $('bMatch').disabled = false; go('pickup'); $('puErr').textContent = (e && e.message) || 'Could not send. Try again.'; })
       .vcrSignoff(VAN, session, device(), { kind: 'Pick Up', agreed: 'Y', name: name });
   }, 'pickup');
