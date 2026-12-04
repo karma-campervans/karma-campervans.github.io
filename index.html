@@ -2189,7 +2189,20 @@ openForm = function (type) {
 /* ---- staff page (25 Nov 2026): Google sign in, place, move, approve and remove marks ---- */
 var STAFF_CLIENT_ID = '484799108958-2lnlt0dvjaum83hf4am60aheugtgbeoh.apps.googleusercontent.com';
 var sv = { tok: '', data: null, tab: 'out', edit: null, x: null };
-function svToken() { try { var o = JSON.parse(sessionStorage.getItem('kstafftok') || 'null'); if (o && o.exp > Date.now()) return o.t; } catch (e) {} return ''; }
+// 4 Dec 2026: one sign in per phone. The photos page (media.html, same site) swaps the Google sign in for a Karma staff pass kept in
+// localStorage 'kstaffpass'; this page now uses the same pass, so signing in on either page covers both, until the person leaves the Staff list.
+var SV_PASS = 'kstaffpass';
+function svGoogleTok() { try { var o = JSON.parse(sessionStorage.getItem('kstafftok') || 'null'); if (o && o.exp > Date.now()) return o.t; } catch (e) {} return ''; }
+function svToken() { if (!sv.noPass) { try { var p = localStorage.getItem(SV_PASS); if (p && /^kp1\./.test(p)) return p; } catch (e) {} } return svGoogleTok(); }
+function svDropTok() { try { localStorage.removeItem(SV_PASS); sessionStorage.removeItem('kstafftok'); } catch (x) {} sv.tok = ''; }
+function svDevice() { var u = navigator.userAgent || ''; return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : 'Browser') + ' VCR page'; }
+function svPassThenLoad() {   // after a Google sign in: get a staff pass for this phone; if that fails, the Google sign in still works for this visit
+  if (sv.noPass || !window.google || !google.script) { svLoad(); return; }
+  google.script.run.withSuccessHandler(function (r) {
+    if (r && r.pass) { try { localStorage.setItem(SV_PASS, r.pass); } catch (e) {} sv.tok = r.pass; }
+    svLoad();
+  }).withFailureHandler(function () { svLoad(); }).staffPassIssue(sv.tok, svDevice());
+}
 function svSaveToken(t) {
   var exp = Date.now() + 50 * 60e3;
   try { var p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); if (p.exp) exp = p.exp * 1000 - 60e3; } catch (e) {}
@@ -2201,9 +2214,9 @@ function svSignIn() {
   clear($('svDraw')); clear($('svEd')); clear($('svPast')); sv.x = null; var b = $('svBody'); clear(b);   // 26 Nov 2026: Past damage is cleared on sign out
   b.appendChild(el('p', '', 'Sign in with the Google account you use for Karma Ops.'));
   var host = el('div'); host.id = 'svGBtn'; b.appendChild(host);
-  if (window.KARMA_TEST_TOKEN) { var tb = el('button', 'btn primary', 'Test sign in'); tb.type = 'button'; tb.onclick = function () { svSaveToken(window.KARMA_TEST_TOKEN); svLoad(); }; b.appendChild(tb); return; }
+  if (window.KARMA_TEST_TOKEN) { var tb = el('button', 'btn primary', 'Test sign in'); tb.type = 'button'; tb.onclick = function () { svSaveToken(window.KARMA_TEST_TOKEN); svPassThenLoad(); }; b.appendChild(tb); return; }
   svGis(function () {
-    google.accounts.id.initialize({ client_id: STAFF_CLIENT_ID, callback: function (r) { svSaveToken(r.credential); svLoad(); } });
+    google.accounts.id.initialize({ client_id: STAFF_CLIENT_ID, callback: function (r) { svSaveToken(r.credential); svPassThenLoad(); } });
     google.accounts.id.renderButton(host, { theme: 'outline', size: 'large', text: 'signin_with', width: 280 });
   });
 }
@@ -2220,7 +2233,11 @@ function svCall(fn, args, ok) {
   google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) {
     var m = (e && e.message) || 'Could not do that. Try again.'; $('svErr').textContent = m;
     try { $('svErr').scrollIntoView({ block: 'center' }); } catch (x) {}
-    if (/sign in again/i.test(m)) { try { sessionStorage.removeItem('kstafftok'); } catch (x) {} sv.tok = ''; svSignIn(); }
+    if (/sign in again/i.test(m)) {
+      // A refused pass is left on the phone for the photos page (it ends only on Sign out); this visit carries on with a Google sign in.
+      if (/^kp1\./.test(sv.tok || '') && !sv.noPass) { sv.noPass = true; sv.tok = svGoogleTok(); $('svErr').textContent = ''; if (sv.tok) svLoad(); else svSignIn(); return; }
+      try { sessionStorage.removeItem('kstafftok'); } catch (x) {} sv.tok = ''; svSignIn();
+    }
   })[fn].apply(null, args);
 }
 function svLoad() { svCall('staffVcr', [sv.tok, VAN], function (r) { sv.data = r; sv.edit = null; sv.x = null; svRender(); svEditor(); svPast(); svExtra(); }); }
@@ -2291,7 +2308,7 @@ function svPast() {
 function svRender() {
   var d = sv.data, b = $('svBody'); clear(b);
   var w = el('div', 'svwho', 'Signed in as ' + d.who.name + ' (' + d.who.role + ')' + (d.who.lead ? '. You can approve, change and remove marks.' : '. Your marks wait for a lead.'));
-  var so = el('a', '', ' Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); try { sessionStorage.removeItem('kstafftok'); } catch (x) {} sv.tok = ''; svSignIn(); }; w.appendChild(so); b.appendChild(w);
+  var so = el('a', '', ' Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); var t = sv.tok; if (/^kp1\./.test(t || '')) try { google.script.run.withSuccessHandler(function () {}).withFailureHandler(function () {}).staffPassEnd(t); } catch (x) {} svDropTok(); svSignIn(); }; w.appendChild(so); b.appendChild(w);
   var waiting = d.marks.filter(function (m) { return m.status === 'Pending' || m.status === 'Guest report'; });
   var todo = (sv.x && sv.x.todo) || [], fixed = (sv.x && sv.x.fixed) || [];
   if (waiting.length || todo.length || fixed.length) {
@@ -2614,9 +2631,11 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
   function say(m) { co.msg = m; var e = document.getElementById('coMsg'); if (e) e.textContent = m; }
   // 4 Dec 2026 (test vans 990 and up): Finish closes this page when it can. Opening the Karma Ops link from a phone browser
   // starts Karma Ops again at its home screen (Scan a van), so the open check out was lost from view. Otherwise show how to go back.
+  // 4 Dec 2026 (Jeff go 2): Finish reopens Karma Ops. Its start screen opens the open check out on test vans, freshly synced, so 4. VCR check out shows done.
+  // iPhone does not let a page that Karma Ops opened in Safari close itself, so the page opens Karma Ops instead. The panel stays as a fallback.
   function coFinishTest() {
-    try { window.close(); } catch (x) {}
-    setTimeout(function () { co.state = 'closed'; co.msg = ''; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }, 400);
+    co.state = 'closed'; co.msg = ''; svRender(); try { window.scrollTo(0, 0); } catch (x) {}
+    setTimeout(function () { location.href = FLOOR_APP_URL; }, 150);
   }
   function coScreen() {
     var body = $('svBody'); if (!body || !sv.data) return;
@@ -2629,11 +2648,11 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     var nNew = co.newIds.length;
     if (co.state === 'review') {
       box.appendChild(el('p', '', 'Check each mark against the van, then tap one button.'));
-      box.appendChild(btn('Walk around complete, no new damage', 'primary', function () { co.state = 'sign'; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }));
+      box.appendChild(btn('Walk around complete, no new damage', 'primary', function () { co.state = 'sign'; svRender(); coToBox(); }));
       box.appendChild(btn('I found more damage', '', function () { co.state = 'found'; svRender(); try { $('svDraw').scrollIntoView({ block: 'start' }); } catch (x) {} }));
     } else if (co.state === 'sign') {
-      box.appendChild(el('p', '', 'Two signatures finish the walk around. Guest first, then the team member. Sign with a finger.'));
-      [['guest', 'Guest signs here'], ['staff', 'Team member signs here']].forEach(function (w) { box.appendChild(sigBlock(w[0], w[1])); });
+      box.appendChild(el('p', '', 'Sign with a finger to finish the walk around. The guest signs on their own page at pick up.'));
+      box.appendChild(sigBlock('staff', 'Team member signs here'));   // 4 Dec 2026 (Jeff go 3): staff page, staff signature only
       box.appendChild(btn('Sign off', 'primary', function () { coSigned(); }));
       box.appendChild(btn('Back', '', function () { co.state = nNew ? 'found' : 'review'; svRender(); }));
     } else if (co.state === 'found') {
@@ -2653,17 +2672,16 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
         r.appendChild(fi); r.appendChild(btn('Add photo', '', function () { fi.click(); }));
         f.appendChild(r);
       });
-      f.appendChild(btn('Continue', 'primary', function () { if (!co.newIds.length) { say('Save a mark first, or tap Back.'); return; } co.state = 'sign'; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }));
+      f.appendChild(btn('Continue', 'primary', function () { if (!co.newIds.length) { say('Save a mark first, or tap Back.'); return; } co.state = 'sign'; svRender(); coToBox(); }));
       f.appendChild(btn('Back', '', function () { co.state = 'review'; svRender(); }));
       box.appendChild(f);
     } else if (co.state === 'closed') {
       var dn = el('div', 'svrow'); dn.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:14px;margin:8px 0;text-align:center';
       dn.appendChild(el('div', '', 'VCR saved')).style.cssText = 'font-size:22px;font-weight:800;color:#1c8a4a';
-      dn.appendChild(el('p', '', 'Go back to Karma Ops. Your check out is still open there.'));
-      dn.appendChild(el('p', '', 'iPhone: tap \u25C0 AppSheet in the top left corner. Android: tap Back.')).style.fontWeight = '700';
-      dn.appendChild(el('p', 'muted', 'Pull down to refresh. 4. VCR check out turns done.'));
+      dn.appendChild(el('p', '', 'Opening Karma Ops at your check out. 4. VCR check out shows done.'));
+      dn.appendChild(el('p', 'muted', 'If Karma Ops does not open, tap Open Karma Ops, or on iPhone tap \u25C0 AppSheet in the top left corner and pull down to refresh.'));
       box.appendChild(dn);
-      box.appendChild(btn('Open Karma Ops instead', '', function () { location.href = FLOOR_APP_URL + '#control=' + encodeURIComponent('Check out steps'); }));
+      box.appendChild(btn('Open Karma Ops', 'primary', function () { location.href = FLOOR_APP_URL; }));
       box.appendChild(btn('Back to the report', '', function () { co.state = 'done'; svRender(); }));
     } else {
       var so = co.so || {};
@@ -2681,8 +2699,16 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       }));
     }
     var m = el('div', 'err', co.msg || ''); m.id = 'coMsg'; box.appendChild(m);
-    body.insertBefore(box, body.firstChild);
+    // 4 Dec 2026 (Jeff go 3): look at the marks and pictures first, then decide and sign at the bottom. The green bar stays at the top.
+    var low = co.state === 'review' || co.state === 'sign' || co.state === 'found', sv0 = $('staffvcr'), past = $('svPast');
+    var oldTop = document.getElementById('coTop'); if (oldTop) oldTop.remove();
+    if (low && sv0 && past) {
+      var top = el('div'); top.id = 'coTop'; top.appendChild(bar); body.insertBefore(top, body.firstChild);
+      if (co.state === 'review') box.insertBefore(el('h2', '', 'Done looking? Tap one'), box.firstChild);
+      sv0.insertBefore(box, past);
+    } else body.insertBefore(box, body.firstChild);
   }
+  function coToBox() { setTimeout(function () { try { $('coBox').scrollIntoView({ block: 'start' }); } catch (x) {} }, 50); }
   // ---- signature pads (Part R). One pad per signer; fallback is a tick plus a typed name.
   function sigBlock(who, label) {
     var wrap = el('div', ''); wrap.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:10px;margin:10px 0';
@@ -2716,7 +2742,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     var im = new Image(); im.onload = function () { var c = document.createElement('canvas'); c.width = 360; c.height = 120; c.getContext('2d').drawImage(im, 0, 0, 360, 120); cb(c.toDataURL('image/png')); }; im.src = png;
   }
   function coSigned() {
-    var who = ['guest', 'staff'], out = {}, bad = '';
+    var who = ['staff'], out = {}, bad = '';
     who.forEach(function (w) {
       var inked = co.pad[w] && co.pad[w] !== 'ink', typed = co.tick[w] && String(co.typed[w] || '').trim().length >= 2;
       if (inked) out[w] = { png: co.pad[w] }; else if (typed) out[w] = { name: String(co.typed[w]).trim() };
