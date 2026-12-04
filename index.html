@@ -2612,6 +2612,12 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
   };
   function btn(label, cls, fn) { var b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.onclick = fn; return b; }
   function say(m) { co.msg = m; var e = document.getElementById('coMsg'); if (e) e.textContent = m; }
+  // 4 Dec 2026 (test vans 990 and up): Finish closes this page when it can. Opening the Karma Ops link from a phone browser
+  // starts Karma Ops again at its home screen (Scan a van), so the open check out was lost from view. Otherwise show how to go back.
+  function coFinishTest() {
+    try { window.close(); } catch (x) {}
+    setTimeout(function () { co.state = 'closed'; co.msg = ''; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }, 400);
+  }
   function coScreen() {
     var body = $('svBody'); if (!body || !sv.data) return;
     var old = document.getElementById('coBox'); if (old) old.remove();
@@ -2650,6 +2656,15 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       f.appendChild(btn('Continue', 'primary', function () { if (!co.newIds.length) { say('Save a mark first, or tap Back.'); return; } co.state = 'sign'; svRender(); try { window.scrollTo(0, 0); } catch (x) {} }));
       f.appendChild(btn('Back', '', function () { co.state = 'review'; svRender(); }));
       box.appendChild(f);
+    } else if (co.state === 'closed') {
+      var dn = el('div', 'svrow'); dn.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:14px;margin:8px 0;text-align:center';
+      dn.appendChild(el('div', '', 'VCR saved')).style.cssText = 'font-size:22px;font-weight:800;color:#1c8a4a';
+      dn.appendChild(el('p', '', 'Go back to Karma Ops. Your check out is still open there.'));
+      dn.appendChild(el('p', '', 'iPhone: tap \u25C0 AppSheet in the top left corner. Android: tap Back.')).style.fontWeight = '700';
+      dn.appendChild(el('p', 'muted', 'Pull down to refresh. 4. VCR check out turns done.'));
+      box.appendChild(dn);
+      box.appendChild(btn('Open Karma Ops instead', '', function () { location.href = FLOOR_APP_URL + '#control=' + encodeURIComponent('Check out steps'); }));
+      box.appendChild(btn('Back to the report', '', function () { co.state = 'done'; svRender(); }));
     } else {
       var so = co.so || {};
       var ok = el('div', 'svrow'); ok.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:10px;margin:8px 0';
@@ -2660,7 +2675,10 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       var mail = document.createElement('input'); mail.type = 'email'; mail.id = 'coMail'; mail.placeholder = 'Email address'; mail.value = co.mail || '';
       mail.oninput = function () { co.mail = this.value; }; mail.style.cssText = 'width:100%;font-size:16px;padding:8px;margin:8px 0 4px;box-sizing:border-box';
       box.appendChild(mail); box.appendChild(btn('Email the report', '', coEmail));
-      box.appendChild(btn('Finish', '', function () { var u = (window.KARMA_CFG && window.KARMA_CFG.floorUrl) || ''; if (u) location.href = u; else say('Finished. Close this page.'); }));
+      box.appendChild(btn('Finish', '', function () {
+        if (Number(VAN) >= 990) { coFinishTest(); return; }   // 4 Dec: test vans go back to the open check out instead of reloading Karma Ops at its home screen
+        var u = (window.KARMA_CFG && window.KARMA_CFG.floorUrl) || ''; if (u) location.href = u; else say('Finished. Close this page.');
+      }));
     }
     var m = el('div', 'err', co.msg || ''); m.id = 'coMsg'; box.appendChild(m);
     body.insertBefore(box, body.firstChild);
