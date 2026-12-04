@@ -169,7 +169,12 @@ function signOut() {
 function confirmOut() { return window.confirm(Q_.items.length + ' photos have not sent yet. They stay on this phone and send after the next sign in. Sign out anyway?'); }
 function load() {
   err('');
-  api('staffMediaInfo', [st.tok, VAN]).then(function (i) { st.info = i; render(); }, function (e) { err(e.message); });
+  api('staffMediaInfo', [st.tok, VAN]).then(function (i) {
+    st.info = i;
+    // 4 Dec 2026: when the van's roof photos are cleared on the server (test van reset), forget this phone's roof share counts too.
+    var rf = (i.plan || []).filter(function (x) { return x.name === 'Roof'; })[0];
+    if (rf && !rf.have) try { ['Front roof', 'Rear roof'].forEach(function (sp) { localStorage.removeItem('kshare_' + VAN + '_' + key(sp)); }); } catch (e) {}
+    render(); }, function (e) { err(e.message); });
 }
 
 /* ---------- page ---------- */
@@ -180,10 +185,12 @@ function render() {
   var so = el('a', '', 'Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); signOut(); }; w.appendChild(so);
   if (!i.open) { b.appendChild(el('p', '', 'This page is in a trial on test vans only. Use Karma Ops for K' + VAN + '.')); return; }
   if (DMG) { renderDamage(i, b); bar(); return; }
-  b.appendChild(el('div', 'tot', (i.doneCount || 0) + ' of ' + (i.total || 8) + ' sections done (sent photos only)'));
+  // 4 Dec 2026: VCR pages are no longer part of check out photos, so they are left out of the count here (server plan unchanged).
+  var pl = (i.plan || []).filter(function (x) { return x.name !== 'VCR pages'; });
+  b.appendChild(el('div', 'tot', pl.filter(function (x) { return x.done; }).length + ' of ' + (pl.length || 7) + ' sections done (sent photos only)'));
   var p = i.pickup || {}, tm = el('div', 'time' + (p.found && !p.ok ? ' bad' : ''), p.text || ''); b.appendChild(tm);
   var sl = el('button', 'btn', 'Slate for the video (van, date, initials)'); sl.onclick = slate; b.appendChild(sl);
-  if (WALKMODE) renderWalk(b); else (i.plan || []).forEach(function (s) { b.appendChild(section(s)); });
+  if (WALKMODE) renderWalk(b); else pl.forEach(function (s) { b.appendChild(section(s)); });
   var l = $('list'); l.innerHTML = '';
   if (i.last.length) {
     l.appendChild(el('b', '', 'Sent on K' + VAN + ' (newest first)'));
@@ -220,18 +227,18 @@ function renderDamage(i, b) {
    Page only: every photo still goes to its old section and spot, so the server and the Karma Ops count are unchanged. Old layout: &old=1 ---------- */
 var WALK = [
   { name: 'Front', tip: 'Stand at the front of the van. Then the ladder beside a door handle for the front half of the roof.', items: [
-    { sec: 'Exterior', spot: 'Windshield', label: 'Windshield' }, { sec: 'Exterior', spot: 'Front', label: 'Front' },
-    { sec: 'Bumper corners', spot: 'Front left', label: 'Front left bumper corner' }, { sec: 'Bumper corners', spot: 'Front right', label: 'Front right bumper corner' },
-    { sec: 'Roof', spot: 'Front roof', label: 'Front half of the roof', share: 4 } ] },
-  { name: 'Driver side', tip: 'Walk down the driver side. Centre, left and right of each panel.', items: [ { sec: 'Exterior', spot: 'Driver side', label: 'Driver side' } ] },
+    { sec: 'Exterior', spot: 'Windshield', label: 'Windshield', shots: ['Windshield, left side', 'Windshield, centre', 'Windshield, right side'] }, { sec: 'Exterior', spot: 'Front', label: 'Front', shots: ['Front, left angle', 'Front, straight on', 'Front, right angle'] },
+    { sec: 'Bumper corners', spot: 'Front left', label: 'Front left bumper corner', shots: ['Front left bumper corner'] }, { sec: 'Bumper corners', spot: 'Front right', label: 'Front right bumper corner', shots: ['Front right bumper corner'] },
+    { sec: 'Roof', spot: 'Front roof', label: 'Front half of the roof', shots: ['Front roof, straight on', 'Front roof, driver side angle', 'Front roof, passenger side angle', 'Front roof, from above'], share: 4 } ] },
+  { name: 'Driver side', tip: 'Walk down the driver side. Centre, left and right of each panel.', items: [ { sec: 'Exterior', spot: 'Driver side', label: 'Driver side', shots: ['Driver side front', 'Driver side middle', 'Driver side third panel', 'Driver side back'] } ] },
   { name: 'Rear', tip: 'Back of the van. Ladder beside a taillight for the back half of the roof. Cargo last, with the back doors open.', items: [
-    { sec: 'Exterior', spot: 'Rear', label: 'Rear' },
-    { sec: 'Bumper corners', spot: 'Rear left', label: 'Rear left bumper corner' }, { sec: 'Bumper corners', spot: 'Rear right', label: 'Rear right bumper corner' },
-    { sec: 'Roof', spot: 'Rear roof', label: 'Back half of the roof', share: 4 }, { sec: 'Cargo', spot: '', label: 'Cargo, back doors open' } ] },
-  { name: 'Passenger side', tip: 'Walk up the passenger side. Centre, left and right of each panel.', items: [ { sec: 'Exterior', spot: 'Passenger side', label: 'Passenger side' } ] },
-  { name: 'Inside', tip: 'Dash with the kilometres and fuel in one photo, then each VCR page flat and readable.', items: [
-    { sec: 'Dash', spot: '', label: 'Dash (km and fuel)' },
-    { sec: 'VCR pages', spot: 'VCR page 1', label: 'VCR page 1' }, { sec: 'VCR pages', spot: 'VCR page 2', label: 'VCR page 2' }, { sec: 'VCR pages', spot: 'VCR page 3', label: 'VCR page 3' } ] },
+    { sec: 'Exterior', spot: 'Rear', label: 'Rear', shots: ['Rear, left angle', 'Rear, straight on', 'Rear, right angle'] },
+    { sec: 'Bumper corners', spot: 'Rear left', label: 'Rear left bumper corner', shots: ['Rear left bumper corner'] }, { sec: 'Bumper corners', spot: 'Rear right', label: 'Rear right bumper corner', shots: ['Rear right bumper corner'] },
+    { sec: 'Roof', spot: 'Rear roof', label: 'Back half of the roof', shots: ['Rear roof, solar panel', 'Rear roof, driver side rear corner', 'Rear roof, passenger side rear corner', 'Rear roof, top of the back doors'], share: 4 }, { sec: 'Cargo', spot: '', label: 'Cargo, back doors open', shots: ['Cargo, left side', 'Cargo, centre', 'Cargo, right side'] } ] },
+  { name: 'Passenger side', tip: 'Walk up the passenger side. Centre, left and right of each panel.', items: [ { sec: 'Exterior', spot: 'Passenger side', label: 'Passenger side', shots: ['Passenger side back', 'Passenger side third panel', 'Passenger side middle', 'Passenger side front'] } ] },
+  { name: 'Inside', tip: 'Dash with the kilometres and fuel in one photo. The VCR is done on the VCR page, not photographed.', items: [
+    { sec: 'Dash', spot: '', label: 'Dash (km and fuel)', shots: ['Dash, kilometres and fuel in one photo'] } ] },
+    // 4 Dec 2026 (Jeff): VCR pages are no longer photographed; the VCR is digital on the VCR page.
   { name: 'Videos', video: ['Exterior video', 'Interior video'], tip: 'Film the slate first. Videos send as soon as you pick them.' }
 ];
 function planOf(name) { return ((st.info && st.info.plan) || []).filter(function (x) { return x.name === name; })[0]; }
@@ -309,19 +316,18 @@ function finish(force) {
     var m = $('finMsg'); if (!m) { setTimeout(wait, 800); return; }
     var n = Q_.items.filter(function (x) { return x.van === VAN; }).length;
     if (n || Q_.live || st.vbusy) { st.fin = null; m.textContent = st.vbusy && !n ? 'Video still sending. Keep this page open.' : 'Sending the last ' + n + ' photo' + (n === 1 ? '' : 's') + '. Keep this page open.'; setTimeout(wait, 800); return; }
-    // Go straight back to Karma Ops (Jeff's go, 4 Dec). The how to go back panel shows first in case the jump fails.
+    // 4 Dec 2026 (K997): opening the Karma Ops link loads a second Karma Ops in the in-app browser (another Google sign in, stale app behind it).
+    // So no jump: say Close and pull down to refresh. Same as the VCR page.
     st.fin = function () {
       var m2 = $('finMsg'); if (!m2) return; m2.innerHTML = '';
       var left = vidsLeft().length + STEPS.filter(function (s, k) { return !stepDone(k); }).length;
       var dn = el('div', left ? 'warnbox' : 'findone'); dn.appendChild(el('div', 'big', left ? 'Saved what was taken' : '✓ Photos and video saved'));
-      dn.appendChild(el('p', '', 'Go back to Karma Ops. Your check out is still open there.'));
-      dn.appendChild(el('p', 'strong', 'iPhone: tap ◀ AppSheet in the top left corner. Android: tap Back.'));
+      dn.appendChild(el('p', 'strong', 'Done. Tap Close (top left) and pull down in Karma Ops to refresh.'));
+      dn.appendChild(el('p', '', 'Your check out is still open there. Android: tap Back.'));
       dn.appendChild(el('p', 'note', left ? 'Photos and video stays open in Karma Ops until the rest is sent.' : 'Pull down to refresh. Photos and video turns done.'));
       m2.appendChild(dn);
-      var a = el('button', 'btn small', 'Open Karma Ops instead'); a.onclick = function () { location.href = appLink(); }; m2.appendChild(a);
     };
     st.fin();
-    setTimeout(function () { location.href = appLink(); }, 600);   // one tap back to Karma Ops; the panel above stays as the fallback
   };
   wait();
 }
@@ -362,7 +368,9 @@ function camFallback() {   // one photo per tap through the phone camera app
 function camLabel() {
   var s = STEPS[CAM.idx], ok = stepDone(CAM.idx), have = Math.min(itemHave(s.it), itemNeed(s.it)), need = itemNeed(s.it), nx = STEPS[CAM.idx + 1];
   $('camT').textContent = s.part + '  ·  step ' + (CAM.idx + 1) + ' of ' + STEPS.length;
-  $('camS').textContent = (ok ? '✓ ' : '') + s.it.label;
+  // 4 Dec 2026 (Jeff): name each photo, e.g. Driver side front, middle, third panel, back. One step per spot, the next shot name follows the count.
+  var sh = s.it.shots || [], hv = itemHave(s.it);
+  $('camS').textContent = ok ? '✓ ' + s.it.label : (sh.length > 1 ? 'Photo ' + (hv + 1) + ': ' + (sh[hv] || s.it.label) : (sh[0] || s.it.label));
   $('camC').textContent = ok ? 'Done: ' + have + ' of ' + need + '. Tap Next.' : 'Take ' + need + ' photo' + (need > 1 ? 's' : '') + ':  ' + have + ' of ' + need;
   $('camTop').className = 'ctop' + (ok ? ' ok' : '');
   var b = $('camN'); b.className = 'cnext' + (ok ? ' ready' : '');
