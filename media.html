@@ -52,6 +52,10 @@
 .thumbs img { width:100%; height:100%; object-fit:cover; opacity:.55; }
 .thumbs span.go img { opacity:.85; } .thumbs span.bad { outline:3px solid #000; }
 .thumbs i { position:absolute; left:0; right:0; bottom:0; font-size:10px; font-style:normal; text-align:center; background:rgba(0,0,0,.55); color:#fff; }
+.steps { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 4px; }
+.stp { padding:8px 10px; border-radius:20px; border:1.5px solid var(--grey); background:#fff; font-size:14px; color:#222; }
+.stp.on { border-color:var(--btn); background:var(--btn); color:#fff; font-weight:700; } .stp.ok { border-color:var(--ok); color:var(--ok); } .stp.on.ok { background:var(--ok); color:#fff; }
+.btn.next { width:100%; padding:16px; font-size:18px; margin-top:6px; }
 </style>
 </head>
 <body>
@@ -62,7 +66,7 @@
   <div id="err" class="err"></div>
   <div id="body"></div>
   <div id="list" class="list"></div>
-  <p class="note">Trial page on test vans. Photos are made smaller on the phone and wait in a queue on the phone, then send in the background, 3 at a time. Keep shooting; you do not need to wait. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
+  <p class="note">Trial page on test vans. Walk around the van one part at a time. Photos stay on the phone until you tap Next, then that part sends in the background, 3 at a time, while you shoot the next part. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
 </main>
 <div id="slate" onclick="this.style.display='none'"></div>
 <input type="file" id="fCam" accept="image/*" capture="environment">
@@ -75,7 +79,8 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbysIXKLf0PTr4VguvCpen_KmR
 var STAFF_CLIENT_ID = '484799108958-2lnlt0dvjaum83hf4am60aheugtgbeoh.apps.googleusercontent.com';
 var Q = new URLSearchParams(location.search), VAN = (Q.get('van') || '').replace(/\D/g, ''), MOCK = Q.get('mock') === '1', DMG = Q.get('dmg') === '1';
 var PHOTO_MAX_EDGE = 2048, PHOTO_QUALITY = 0.82;
-var st = { tok: '', info: null, vbusy: false };
+var st = { tok: '', info: null, vbusy: false, step: 0, warn: '' };
+var WALKMODE = Q.get('old') !== '1';
 function $(i) { return document.getElementById(i); }
 function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
 function mb(n) { return (n / 1048576).toFixed(n < 10485760 ? 2 : 1) + ' MB'; }
@@ -155,7 +160,7 @@ function render() {
   b.appendChild(el('div', 'tot', (i.doneCount || 0) + ' of ' + (i.total || 8) + ' sections done (sent photos only)'));
   var p = i.pickup || {}, tm = el('div', 'time' + (p.found && !p.ok ? ' bad' : ''), p.text || ''); b.appendChild(tm);
   var sl = el('button', 'btn', 'Slate for the video (van, date, initials)'); sl.onclick = slate; b.appendChild(sl);
-  (i.plan || []).forEach(function (s) { b.appendChild(section(s)); });
+  if (WALKMODE) renderWalk(b); else (i.plan || []).forEach(function (s) { b.appendChild(section(s)); });
   var l = $('list'); l.innerHTML = '';
   if (i.last.length) {
     l.appendChild(el('b', '', 'Sent on K' + VAN + ' (newest first)'));
@@ -188,6 +193,75 @@ function renderDamage(i, b) {
     });
   }
 }
+/* ---------- walk around groups (3 Dec 2026, Jeff): shoot one part of the van, tap Next, that group sends while you shoot the next.
+   Page only: every photo still goes to its old section and spot, so the server and the Karma Ops count are unchanged. Old layout: &old=1 ---------- */
+var WALK = [
+  { name: 'Front', tip: 'Stand at the front of the van. Then the ladder beside a door handle for the front half of the roof.', items: [
+    { sec: 'Exterior', spot: 'Windshield', label: 'Windshield' }, { sec: 'Exterior', spot: 'Front', label: 'Front' },
+    { sec: 'Bumper corners', spot: 'Front left', label: 'Front left bumper corner' }, { sec: 'Bumper corners', spot: 'Front right', label: 'Front right bumper corner' },
+    { sec: 'Roof', spot: 'Front roof', label: 'Front half of the roof', share: 4 } ] },
+  { name: 'Driver side', tip: 'Walk down the driver side. Centre, left and right of each panel.', items: [ { sec: 'Exterior', spot: 'Driver side', label: 'Driver side' } ] },
+  { name: 'Rear', tip: 'Back of the van. Ladder beside a taillight for the back half of the roof. Cargo last, with the back doors open.', items: [
+    { sec: 'Exterior', spot: 'Rear', label: 'Rear' },
+    { sec: 'Bumper corners', spot: 'Rear left', label: 'Rear left bumper corner' }, { sec: 'Bumper corners', spot: 'Rear right', label: 'Rear right bumper corner' },
+    { sec: 'Roof', spot: 'Rear roof', label: 'Back half of the roof', share: 4 }, { sec: 'Cargo', spot: '', label: 'Cargo, back doors open' } ] },
+  { name: 'Passenger side', tip: 'Walk up the passenger side. Centre, left and right of each panel.', items: [ { sec: 'Exterior', spot: 'Passenger side', label: 'Passenger side' } ] },
+  { name: 'Inside', tip: 'Dash with the kilometres and fuel in one photo, then each VCR page flat and readable.', items: [
+    { sec: 'Dash', spot: '', label: 'Dash (km and fuel)' },
+    { sec: 'VCR pages', spot: 'VCR page 1', label: 'VCR page 1' }, { sec: 'VCR pages', spot: 'VCR page 2', label: 'VCR page 2' }, { sec: 'VCR pages', spot: 'VCR page 3', label: 'VCR page 3' } ] },
+  { name: 'Videos', video: ['Exterior video', 'Interior video'], tip: 'Film the slate first. Videos send as soon as you pick them.' }
+];
+function planOf(name) { return ((st.info && st.info.plan) || []).filter(function (x) { return x.name === name; })[0]; }
+function itemCount(it) {   // [have, need, label suffix] from the server counts
+  var s = planOf(it.sec); if (!s) return [0, 1, ''];
+  if (it.share) return [s.have, s.need, ' (whole roof: ' + s.have + ' of ' + s.need + ')'];
+  if (s.parts.length) { var p = s.parts.filter(function (x) { return x.name === it.spot; })[0] || { have: 0, need: 1 }; return [p.have, p.need, '']; }
+  return [s.have, s.need, ''];
+}
+function groupDone(g) {
+  if (g.video) return g.video.every(function (n) { var s = planOf(n); return s && s.done; });
+  return g.items.every(function (it) { var c = itemCount(it); return c[0] >= (it.share ? c[1] : c[1]); });
+}
+function heldIn(g) { return Q_.items.filter(function (q) { return q.van === VAN && q.hold === g.name; }); }
+function stepKey() { return 'kwalk_' + VAN; }
+function setStep(n) { st.step = Math.max(0, Math.min(WALK.length - 1, n)); st.warn = ''; try { localStorage.setItem(stepKey(), String(st.step)); } catch (e) {} render(); window.scrollTo(0, 0); }
+function renderWalk(b) {
+  var strip = el('div', 'steps');
+  WALK.forEach(function (g, n) {
+    var h = heldIn(g).length, t = el('button', 'stp' + (n === st.step ? ' on' : '') + (groupDone(g) ? ' ok' : ''), (groupDone(g) ? '✓ ' : '') + g.name + (h ? ' (' + h + ')' : ''));
+    t.onclick = function () { setStep(n); }; strip.appendChild(t);
+  });
+  b.appendChild(strip);
+  var g = WALK[st.step], box = el('div', 'sec grp'); box.id = 'grp';
+  box.appendChild(el('h2', '', (st.step + 1) + ' of ' + WALK.length + ': ' + g.name));
+  box.appendChild(el('div', 'note', g.tip));
+  if (g.video) { b.appendChild(box); g.video.forEach(function (n) { var s = planOf(n); if (s) b.appendChild(section(s)); }); }
+  else {
+    g.items.forEach(function (it) {
+      var c = itemCount(it), s = planOf(it.sec) || { name: it.sec, type: 'photo' }, w = waiting(it.sec, it.spot).length, mine = Math.min(c[0], it.share || c[1]);
+      var row = el('div', 'part'), ok = it.share ? false : c[0] >= c[1];
+      var need = it.share || c[1];
+      row.appendChild(el('b', '', (ok ? '✓ ' : '') + it.label + ': ' + (it.share ? need + ' photos' : c[0] + ' of ' + need + ' sent') + (w ? ', ' + w + ' on the phone' : '') + c[2]));
+      row.appendChild(buttons(s, it.spot, true, g.name));
+      row.appendChild(thumbs(it.sec, it.spot));
+      box.appendChild(row);
+    });
+    b.appendChild(box);
+  }
+  var h = heldIn(g), last = st.step === WALK.length - 1;
+  var nx = el('button', 'btn primary next', last ? (h.length ? 'Send these ' + h.length + ' photos' : 'All parts done') : 'Next: ' + WALK[st.step + 1].name + (h.length ? ' (sends ' + h.length + ')' : ''));
+  nx.onclick = function () {
+    var short = g.video ? [] : g.items.filter(function (it) { if (it.share) return false; var c = itemCount(it); return c[0] + waiting(it.sec, it.spot).length < c[1]; });
+    if (short.length && !st.warn) { st.warn = 'Short: ' + short.map(function (it) { var c = itemCount(it); return it.label + ' ' + (c[0] + waiting(it.sec, it.spot).length) + ' of ' + c[1]; }).join(', ') + '. Tap again to go on anyway.'; render(); return; }
+    release(g); if (!last) setStep(st.step + 1); else { st.warn = ''; render(); }
+  };
+  if (st.warn) b.appendChild(el('div', 'err', st.warn));
+  b.appendChild(nx);
+}
+function release(g) {
+  heldIn(g).forEach(function (q) { q.hold = ''; dbDo('readwrite', function (s) { return s.put(rec(q)); }); });
+  pump();
+}
 function slate() {
   var i = st.info, ini = String(i.who.name || '').split(/\s+/).map(function (x) { return x.charAt(0).toUpperCase(); }).join('');
   var s = $('slate'); s.innerHTML = '';
@@ -204,7 +278,7 @@ function thumbs(sec, spot) {
   waiting(sec, spot).forEach(function (q) {
     var s = el('span', q.busy ? 'go' : (q.err ? 'bad' : '')), im = el('img');
     if (!q.url) try { q.url = URL.createObjectURL(q.blob); } catch (e) {}
-    im.src = q.url || ''; s.appendChild(im); s.appendChild(el('i', '', q.busy ? 'sending' : (q.err ? 'retry' : 'waiting'))); box.appendChild(s);
+    im.src = q.url || ''; s.appendChild(im); s.appendChild(el('i', '', q.busy ? 'sending' : (q.err ? 'retry' : (q.hold ? 'held' : 'waiting')))); box.appendChild(s);
   });
   return box;
 }
@@ -234,20 +308,20 @@ function section(s) {
   }
   return box;
 }
-function buttons(s, spot, small) {
+function buttons(s, spot, small, hold) {
   var r = el('div', 'row'), cls = small ? ' small' : '';
   var a = el('button', 'btn primary' + cls, s.type === 'video' ? 'Record video' : 'Take photo'), c = el('button', 'btn' + cls, 'Camera roll');
-  a.onclick = function () { pick(s.type === 'video' ? 'fVidCam' : 'fCam', s, spot); };
-  c.onclick = function () { pick(s.type === 'video' ? 'fVidRoll' : 'fRoll', s, spot); };
+  a.onclick = function () { pick(s.type === 'video' ? 'fVidCam' : 'fCam', s, spot, false, hold); };
+  c.onclick = function () { pick(s.type === 'video' ? 'fVidRoll' : 'fRoll', s, spot, false, hold); };
   r.appendChild(a); r.appendChild(c); return r;
 }
-function pick(inputId, s, spot, resume) {
+function pick(inputId, s, spot, resume, hold) {
   if (s.type === 'video' && st.vbusy) { err('One video at a time. Photos can keep going.'); return; }
   var inp = $(inputId); inp.value = '';
   inp.onchange = function () {
     var files = Array.prototype.slice.call(inp.files || []); if (!files.length) return;
     if (s.type === 'video') runVideo(files[0], s.name, !!resume);
-    else addPhotos(files, s.name, spot);
+    else addPhotos(files, s.name, spot, hold);
   };
   inp.click();
 }
@@ -281,7 +355,8 @@ function dbLoad() {
     (all || []).sort(function (a, b) { return a.at - b.at; }).forEach(function (q) { q.busy = false; Q_.items.push(q); });
   });
 }
-function addPhotos(files, sectionName, spot) {
+function rec(q) { return { uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: q.tries || 0, err: q.err || '', kind: q.kind, note: q.note, hold: q.hold || '' }; }
+function addPhotos(files, sectionName, spot, hold) {
   err('');
   var k = 0;
   var next = function () {
@@ -291,8 +366,9 @@ function addPhotos(files, sectionName, spot) {
       var dm = sectionName === 'Damage';
       var q = { uid: uid(), van: VAN, section: sectionName, spot: spot || '', name: f.name || 'photo.jpg', mime: blob.type || f.type || 'image/jpeg',
         blob: blob, prep: Date.now() - t1, at: Date.now(), tries: 0, err: '', kind: dm ? 'Damage' : 'Check out', note: dm ? String(st.dmgNote || '').slice(0, 180) : '' };
+      if (hold) q.hold = hold;
       Q_.items.push(q);
-      return dbDo('readwrite', function (s) { return s.put({ uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: 0, err: '', kind: q.kind, note: q.note }); });
+      return dbDo('readwrite', function (s) { return s.put(rec(q)); });
     }).then(function () { redraw(sectionName); pump(); next(); }, function () { next(); });
   };
   next();
@@ -301,11 +377,11 @@ function pump() {
   if (!st.tok) return;
   clearTimeout(Q_.timer);
   while (Q_.live < PAR) {
-    var now = Date.now(), q = Q_.items.filter(function (x) { return !x.busy && !(x.waitUntil > now) && !x.stop; })[0];
+    var now = Date.now(), q = Q_.items.filter(function (x) { return !x.busy && !x.hold && !(x.waitUntil > now) && !x.stop; })[0];
     if (!q) break;
     send(q);
   }
-  var later = Q_.items.filter(function (x) { return !x.busy && x.waitUntil > Date.now() && !x.stop; });
+  var later = Q_.items.filter(function (x) { return !x.busy && !x.hold && x.waitUntil > Date.now() && !x.stop; });
   if (later.length) Q_.timer = setTimeout(pump, Math.max(500, Math.min.apply(null, later.map(function (x) { return x.waitUntil; })) - Date.now()));
   bar();
 }
@@ -320,7 +396,7 @@ function send(q) {
     try { if (q.url) URL.revokeObjectURL(q.url); } catch (e) {}
     dbDo('readwrite', function (s) { return s.delete(q.uid); });
     bump(q); redraw(q.section); pump();
-    if (!Q_.items.some(function (x) { return x.van === VAN; }) && Q_.live === 0) setTimeout(load, 300);   // all sent: read the counts back from the server
+    if (!Q_.items.some(function (x) { return x.van === VAN && !x.hold; }) && Q_.live === 0) setTimeout(load, 300);   // all sent: read the counts back from the server
   }, function (e) {
     Q_.live--; q.busy = false; q.tries++; Q_.failRun++;
     var hard = e && e.server && !/sign in again|try again|busy|timed out|too many|service/i.test(e.message);
@@ -328,7 +404,7 @@ function send(q) {
     if (/sign in again/i.test(q.err)) { bar(); return; }                            // waits for the sign in, then pump() carries on
     if (hard) q.stop = true;                                                        // the server said no (for example a real van in the trial)
     else q.waitUntil = Date.now() + Math.min(60000, 2000 * Math.pow(2, Math.min(q.tries - 1, 5)));
-    dbDo('readwrite', function (s) { return s.put({ uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: q.tries, err: q.err, kind: q.kind, note: q.note }); });
+    dbDo('readwrite', function (s) { return s.put(rec(q)); });
     redraw(q.section); pump();
   });
 }
@@ -345,6 +421,7 @@ function bump(q) {   // count the photo on screen right away, without waiting fo
 }
 function redraw(sec) {
   if (DMG && st.info && st.info.open) { var b0 = $('body'), y = window.scrollY, fo = document.activeElement && document.activeElement.id; b0.innerHTML = ''; renderDamage(st.info, b0); bar(); window.scrollTo(0, y); if (fo === 'dmgNote') $('dmgNote').focus(); return; }
+  if (WALKMODE && !DMG && st.info && st.info.open && !st.vbusy) { var y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
   var i = st.info, old = $('sec_' + key(sec));
   if (!i || !old) { bar(); return; }
   var s = (i.plan || []).filter(function (x) { return x.name === sec; })[0];
@@ -353,8 +430,9 @@ function redraw(sec) {
   bar();
 }
 function bar() {
-  var b = $('qbar'), n = Q_.items.length, stuck = Q_.items.filter(function (x) { return x.stop; }), here = Q_.items.filter(function (x) { return x.van === VAN; }).length;
+  var b = $('qbar'), held = Q_.items.filter(function (x) { return x.hold && x.van === VAN; }), n = Q_.items.length - held.length, stuck = Q_.items.filter(function (x) { return x.stop; }), here = Q_.items.filter(function (x) { return x.van === VAN && !x.hold; }).length;
   b.innerHTML = '';
+  if (!n && held.length) { b.className = 'wait'; b.textContent = held.length + ' photo' + (held.length > 1 ? 's' : '') + ' held in ' + held[0].hold + '. Tap Next to send ' + (held.length > 1 ? 'them' : 'it') + '.'; return; }
   if (!n) { b.className = Q_.sent ? 'done' : ''; b.textContent = Q_.sent ? 'All sent: ' + Q_.sent + ' photos' + (Q_.t0 ? ' in ' + secs(Date.now() - Q_.t0) : '') + '.' + (DMG ? '' : ' Safe to finish in Karma Ops.') : ''; if (!n) Q_.t0 = 0; return; }
   var avg = Q_.lastMs.length ? Q_.lastMs.reduce(function (a, x) { return a + x; }, 0) / Q_.lastMs.length : 0;
   if (stuck.length) {
@@ -462,7 +540,7 @@ function mockApi(fn, a) {
 }
 
 if (!VAN) { $('body').appendChild(el('p', '', 'No van number. Open this page from Karma Ops or add ?van= and the number.')); }
-else dbOpen().then(dbLoad).then(function () { st.tok = getTok(); bar(); if (st.tok) { load(); pump(); } else signIn(); });
+else dbOpen().then(dbLoad).then(function () { try { st.step = Math.max(0, Math.min(WALK.length - 1, Number(localStorage.getItem(stepKey())) || 0)); } catch (e) {} st.tok = getTok(); bar(); if (st.tok) { load(); pump(); } else signIn(); });
 </script>
 </body>
 </html>
