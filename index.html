@@ -2641,7 +2641,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
   };
   function btn(label, cls, fn) { var b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.onclick = fn; return b; }
   function say(m) { co.msg = m; var e = document.getElementById('coMsg'); if (e) e.textContent = m; }
-  // 4 Dec 2026 (test vans 980 and up): Finish closes this page when it can. Opening the Karma Ops link from a phone browser
+  // 4 Dec 2026 (test vans 990 and up): Finish closes this page when it can. Opening the Karma Ops link from a phone browser
   // starts Karma Ops again at its home screen (Scan a van), so the open check out was lost from view. Otherwise show how to go back.
   // 4 Dec 2026 (Jeff go 2): Finish reopens Karma Ops. Its start screen opens the open check out on test vans, freshly synced, so 4. VCR check out shows done.
   // iPhone does not let a page that Karma Ops opened in Safari close itself, so the page opens Karma Ops instead. The panel stays as a fallback.
@@ -2690,7 +2690,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     } else if (co.state === 'closed') {
       var dn = el('div', 'svrow'); dn.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:14px;margin:8px 0;text-align:center';
       dn.appendChild(el('div', '', 'VCR saved')).style.cssText = 'font-size:22px;font-weight:800;color:#1c8a4a';
-      dn.appendChild(el('p', '', 'Done. Tap Close (top left) and pull down in Karma Ops to refresh. 4. VCR check out then shows done.')).style.cssText = 'font-size:18px;font-weight:700';
+      dn.appendChild(el('p', '', 'Done. Go back to Karma Ops: tap \u25C0 AppSheet at the very top left of the screen (or Close, if you see it). Then pull down to refresh. 4. VCR check out then shows done.')).style.cssText = 'font-size:18px;font-weight:700';
       dn.appendChild(el('p', 'muted', 'Android: tap Back.'));
       box.appendChild(dn);
       box.appendChild(btn('Back to the report', '', function () { co.state = 'done'; svRender(); }));
@@ -2705,7 +2705,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       mail.oninput = function () { co.mail = this.value; }; mail.style.cssText = 'width:100%;font-size:16px;padding:8px;margin:8px 0 4px;box-sizing:border-box';
       box.appendChild(mail); box.appendChild(btn('Email the report', '', coEmail));
       box.appendChild(btn('Finish', '', function () {
-        if (Number(VAN) >= 980) { coFinishTest(); return; }   // 4 Dec: test vans go back to the open check out instead of reloading Karma Ops at its home screen
+        if (Number(VAN) >= 990) { coFinishTest(); return; }   // 4 Dec: test vans go back to the open check out instead of reloading Karma Ops at its home screen
         var u = (window.KARMA_CFG && window.KARMA_CFG.floorUrl) || ''; if (u) location.href = u; else say('Finished. Close this page.');
       }));
     }
