@@ -44,16 +44,25 @@
   #slate { position:fixed; inset:0; background:#000; color:#fff; display:none; flex-direction:column; justify-content:center; align-items:center; text-align:center; z-index:9; }
   #slate .v { font-size:110px; font-weight:800; line-height:1; } #slate .l { font-size:30px; margin:10px 0; } #slate .x { font-size:16px; margin-top:30px; color:#bbb; }
   input[type=file] { display:none; }
+#qbar { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); padding:8px 16px; font-size:14px; font-weight:600; display:none; }
+#qbar.wait { display:block; color:var(--grey); } #qbar.done { display:block; color:var(--ok); } #qbar.bad { display:block; color:var(--btn); }
+#qbar button { margin-left:8px; padding:4px 10px; border-radius:8px; border:1.5px solid var(--btn); background:#fff; color:var(--btn); font-weight:600; }
+.thumbs { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.thumbs span { position:relative; width:56px; height:56px; border-radius:8px; overflow:hidden; background:var(--soft); }
+.thumbs img { width:100%; height:100%; object-fit:cover; opacity:.55; }
+.thumbs span.go img { opacity:.85; } .thumbs span.bad { outline:3px solid #000; }
+.thumbs i { position:absolute; left:0; right:0; bottom:0; font-size:10px; font-style:normal; text-align:center; background:rgba(0,0,0,.55); color:#fff; }
 </style>
 </head>
 <body>
 <header id="hd">Check out photos and video</header>
+<div id="qbar"></div>
 <main>
   <div id="who" class="who"></div>
   <div id="err" class="err"></div>
   <div id="body"></div>
   <div id="list" class="list"></div>
-  <p class="note">Trial page on test vans. Photos are made smaller on the phone and go up one at a time in a single step. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
+  <p class="note">Trial page on test vans. Photos are made smaller on the phone and wait in a queue on the phone, then send in the background, 3 at a time. Keep shooting; you do not need to wait. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
 </main>
 <div id="slate" onclick="this.style.display='none'"></div>
 <input type="file" id="fCam" accept="image/*" capture="environment">
@@ -64,9 +73,9 @@
 /* ONE SETTING: the same API address as index.html (var API_URL there). */
 var API_URL = 'https://script.google.com/macros/s/AKfycbysIXKLf0PTr4VguvCpen_KmRKPKIPKbN1GW_LjNn8-g2lHuc_Cw3TGACT7uY5FhEs5/exec';
 var STAFF_CLIENT_ID = '484799108958-2lnlt0dvjaum83hf4am60aheugtgbeoh.apps.googleusercontent.com';
-var Q = new URLSearchParams(location.search), VAN = (Q.get('van') || '').replace(/\D/g, ''), MOCK = Q.get('mock') === '1';
+var Q = new URLSearchParams(location.search), VAN = (Q.get('van') || '').replace(/\D/g, ''), MOCK = Q.get('mock') === '1', DMG = Q.get('dmg') === '1';
 var PHOTO_MAX_EDGE = 2048, PHOTO_QUALITY = 0.82;
-var st = { tok: '', info: null, busy: false };
+var st = { tok: '', info: null, vbusy: false };
 function $(i) { return document.getElementById(i); }
 function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
 function mb(n) { return (n / 1048576).toFixed(n < 10485760 ? 2 : 1) + ' MB'; }
@@ -76,6 +85,8 @@ function err(m) { $('err').textContent = m || ''; if (m) try { $('err').scrollIn
 function key(s) { return String(s).replace(/\W+/g, '_'); }
 
 /* ---------- API (same contract as index.html: text/plain POST, no cookies) ---------- */
+
+/* ---------- API (same contract as index.html: text/plain POST, no cookies) ---------- */
 function api(fn, args) {
   if (MOCK) return mockApi(fn, args);
   return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }),
@@ -83,32 +94,51 @@ function api(fn, args) {
     var j; try { j = JSON.parse(t); } catch (e) { throw new Error('The server did not answer properly.'); }
     if (j && j.ok) return j.result;
     var m = (j && j.error) || 'The server could not do that.';
-    if (/sign in again/i.test(m)) { try { sessionStorage.removeItem('kstafftok'); } catch (x) {} st.tok = ''; signIn(); }
-    throw new Error(m);
+    if (/sign in again/i.test(m)) { dropTok(); signIn(); }
+    var e2 = new Error(m); e2.server = true; throw e2;
   });
 }
 
-/* ---------- staff sign in (same token store as the VCR staff page) ---------- */
-function getTok() { try { var o = JSON.parse(sessionStorage.getItem('kstafftok') || 'null'); if (o && o.exp > Date.now()) return o.t; } catch (e) {} return ''; }
-function saveTok(t) {
+/* ---------- staff sign in: Google once per phone, then a Karma staff pass kept on the phone (3 Dec 2026) ----------
+   The pass has no end date. It stops when the person leaves the Staff list (active N or a left_on date) or taps Sign out. */
+var PASS_KEY = 'kstaffpass';
+function getTok() {
+  try { var p = localStorage.getItem(PASS_KEY); if (p) return p; } catch (e) {}
+  try { var o = JSON.parse(sessionStorage.getItem('kstafftok') || 'null'); if (o && o.exp > Date.now()) return o.t; } catch (e) {}
+  return '';
+}
+function dropTok() { try { localStorage.removeItem(PASS_KEY); sessionStorage.removeItem('kstafftok'); } catch (x) {} st.tok = ''; }
+function saveGoogle(t) {   // old path, used only if the pass cannot be made
   var exp = Date.now() + 50 * 60e3;
   try { var p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); if (p.exp) exp = p.exp * 1000 - 60e3; } catch (e) {}
   try { sessionStorage.setItem('kstafftok', JSON.stringify({ t: t, exp: exp })); } catch (e) {}
   st.tok = t;
 }
+function gotGoogle(cred) {
+  api('staffPassIssue', [cred, device()]).then(function (r) {
+    try { localStorage.setItem(PASS_KEY, r.pass); } catch (e) {}
+    st.tok = r.pass; load(); pump();
+  }, function (e) { saveGoogle(cred); load(); pump(); });
+}
 function signIn() {
   var b = $('body'); b.innerHTML = ''; $('list').innerHTML = ''; $('who').textContent = '';
-  b.appendChild(el('p', '', 'Sign in with the Google account you use for Karma Ops.'));
+  b.appendChild(el('p', '', 'Sign in once with the Google account you use for Karma Ops. This phone then stays signed in.'));
   var host = el('div'); b.appendChild(host);
-  if (MOCK) { var tb = el('button', 'btn primary', 'Test sign in'); tb.onclick = function () { saveTok('x.eyJleHAiOjk5OTk5OTk5OTl9.x'); load(); }; b.appendChild(tb); return; }
+  if (MOCK) { var tb = el('button', 'btn primary', 'Test sign in'); tb.onclick = function () { gotGoogle('mock-google'); }; b.appendChild(tb); return; }
   var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
   s.onload = function () {
-    google.accounts.id.initialize({ client_id: STAFF_CLIENT_ID, callback: function (r) { saveTok(r.credential); load(); } });
+    google.accounts.id.initialize({ client_id: STAFF_CLIENT_ID, callback: function (r) { gotGoogle(r.credential); } });
     google.accounts.id.renderButton(host, { theme: 'outline', size: 'large', text: 'signin_with', width: 280 });
   };
   s.onerror = function () { err('Google sign in did not load. Check the signal and try again.'); };
   document.head.appendChild(s);
 }
+function signOut() {
+  if (Q_.items.length && !confirmOut()) return;
+  var t = st.tok; dropTok(); if (/^kp1\./.test(t)) api('staffPassEnd', [t]).catch(function () {});
+  signIn();
+}
+function confirmOut() { return window.confirm(Q_.items.length + ' photos have not sent yet. They stay on this phone and send after the next sign in. Sign out anyway?'); }
 function load() {
   err('');
   api('staffMediaInfo', [st.tok, VAN]).then(function (i) { st.info = i; render(); }, function (e) { err(e.message); });
@@ -116,19 +146,46 @@ function load() {
 
 /* ---------- page ---------- */
 function render() {
-  var i = st.info, b = $('body'); b.innerHTML = '';
+  var i = st.info, b = $('body'); if (!i) return; b.innerHTML = '';
   $('hd').textContent = 'K' + VAN + ' check out photos and video';
   var w = $('who'); w.textContent = 'Signed in: ' + i.who.name + ' (' + i.who.role + '). ';
-  var so = el('a', '', 'Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); try { sessionStorage.removeItem('kstafftok'); } catch (x) {} st.tok = ''; signIn(); }; w.appendChild(so);
+  var so = el('a', '', 'Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); signOut(); }; w.appendChild(so);
   if (!i.open) { b.appendChild(el('p', '', 'This page is in a trial on test vans only. Use Karma Ops for K' + VAN + '.')); return; }
-  b.appendChild(el('div', 'tot', (i.doneCount || 0) + ' of ' + (i.total || 8) + ' sections done'));
+  if (DMG) { renderDamage(i, b); bar(); return; }
+  b.appendChild(el('div', 'tot', (i.doneCount || 0) + ' of ' + (i.total || 8) + ' sections done (sent photos only)'));
   var p = i.pickup || {}, tm = el('div', 'time' + (p.found && !p.ok ? ' bad' : ''), p.text || ''); b.appendChild(tm);
   var sl = el('button', 'btn', 'Slate for the video (van, date, initials)'); sl.onclick = slate; b.appendChild(sl);
   (i.plan || []).forEach(function (s) { b.appendChild(section(s)); });
   var l = $('list'); l.innerHTML = '';
   if (i.last.length) {
-    l.appendChild(el('b', '', 'Uploaded on K' + VAN + ' (newest first)'));
-    i.last.forEach(function (x) { l.appendChild(el('div', '', x.section + (x.spot ? ' (' + x.spot + ')' : '') + ': ' + mb(x.bytes) + ' in ' + secs(x.ms) + ', ' + x.at + ', ' + x.by)); });
+    l.appendChild(el('b', '', 'Sent on K' + VAN + ' (newest first)'));
+    i.last.forEach(function (x) { l.appendChild(el('div', '', x.section + (x.spot ? ' (' + x.spot + ')' : '') + ': ' + mb(x.bytes) + ', saved in ' + secs(x.ms) + ', ' + x.at + ', ' + x.by)); });
+  }
+  bar();
+}
+/* ---------- damage photos (3 Dec 2026): media.html?van=N&dmg=1. Camera or camera roll, any number, same queue. ---------- */
+var DMG_S = { name: 'Damage', type: 'photo', need: 1, have: 0, done: false, parts: [] };
+function renderDamage(i, b) {
+  $('hd').textContent = 'K' + VAN + ' damage photos';
+  b.appendChild(el('p', 'note', i.damageNote || ''));
+  var lab = el('div', 'cnt', 'What and where (goes with the next photos you add):'); b.appendChild(lab);
+  var t = el('input'); t.id = 'dmgNote'; t.type = 'text'; t.maxLength = 180; t.placeholder = 'For example: chip in windshield, driver side, low';
+  t.style.cssText = 'width:100%;padding:12px;font-size:16px;border:1.5px solid var(--grey);border-radius:10px;margin:6px 0 4px;';
+  t.value = st.dmgNote || ''; t.oninput = function () { st.dmgNote = t.value; }; b.appendChild(t);
+  var box = el('div', 'sec'); box.id = 'sec_Damage';
+  box.appendChild(el('h2', '', 'Damage'));
+  var wn = waiting('Damage', null).length;
+  box.appendChild(el('div', 'cnt', (i.damage || []).length + ' sent on K' + VAN + (wn ? ', ' + wn + ' waiting' : '')));
+  box.appendChild(buttons(DMG_S, '', false)); box.appendChild(thumbs('Damage', ''));
+  b.appendChild(box);
+  var l = $('list'); l.innerHTML = '';
+  if ((i.damage || []).length) {
+    l.appendChild(el('b', '', 'Damage photos sent on K' + VAN + ' (newest first)'));
+    i.damage.forEach(function (x) {
+      var d = el('div', '', (x.note ? x.note + ': ' : '') + x.at + ', ' + x.by + ' ');
+      if (x.file) { var a = el('a', '', 'Open'); a.href = 'https://drive.google.com/file/d/' + encodeURIComponent(x.file) + '/view'; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(a); }
+      l.appendChild(d);
+    });
   }
 }
 function slate() {
@@ -141,22 +198,34 @@ function slate() {
   s.appendChild(el('div', 'x', 'Film this first. Tap anywhere to close.'));
   s.style.display = 'flex';
 }
+function waiting(sec, spot) { return Q_.items.filter(function (q) { return q.van === VAN && q.section === sec && (spot == null || q.spot === spot); }); }
+function thumbs(sec, spot) {
+  var box = el('div', 'thumbs'); box.id = 'th_' + key(sec) + '_' + key(spot);
+  waiting(sec, spot).forEach(function (q) {
+    var s = el('span', q.busy ? 'go' : (q.err ? 'bad' : '')), im = el('img');
+    if (!q.url) try { q.url = URL.createObjectURL(q.blob); } catch (e) {}
+    im.src = q.url || ''; s.appendChild(im); s.appendChild(el('i', '', q.busy ? 'sending' : (q.err ? 'retry' : 'waiting'))); box.appendChild(s);
+  });
+  return box;
+}
 function section(s) {
   var box = el('div', 'sec' + (s.done ? ' done' : '')); box.id = 'sec_' + key(s.name);
-  var unit = s.type === 'video' ? ' video' : ' photo';
+  var unit = s.type === 'video' ? ' video' : ' photo', wn = waiting(s.name, null).length;
   box.appendChild(el('h2', '', (s.done ? '✓ ' : '') + s.name));
-  box.appendChild(el('div', 'cnt', s.have + ' of ' + s.need + unit + 's' + (s.parts.length ? '' : (s.have > s.need ? ' (more is fine)' : ''))));
+  box.appendChild(el('div', 'cnt', s.have + ' of ' + s.need + unit + 's sent' + (wn ? ', ' + wn + ' waiting' : '') + (s.parts.length ? '' : (s.have > s.need ? ' (more is fine)' : ''))));
   if (s.note) { var d = el('details'); d.appendChild(el('summary', '', 'How to')); d.appendChild(el('div', '', s.note)); box.appendChild(d); }
   if (s.parts.length) {
     s.parts.forEach(function (pt) {
-      var row = el('div', 'part');
-      row.appendChild(el('b', '', (pt.have >= pt.need ? '✓ ' : '') + pt.name + ': ' + pt.have + ' of ' + pt.need));
+      var row = el('div', 'part'), pw = waiting(s.name, pt.name).length;
+      row.appendChild(el('b', '', (pt.have >= pt.need ? '✓ ' : '') + pt.name + ': ' + pt.have + ' of ' + pt.need + (pw ? ' (+' + pw + ' waiting)' : '')));
       row.appendChild(buttons(s, pt.name, true));
+      if (s.type !== 'video') row.appendChild(thumbs(s.name, pt.name));
       var pr = el('div', 'prog'); pr.id = 'prog_' + key(s.name) + '_' + key(pt.name); row.appendChild(pr);
       box.appendChild(row);
     });
   } else {
     box.appendChild(buttons(s, '', false));
+    if (s.type !== 'video') box.appendChild(thumbs(s.name, ''));
     var pr = el('div', 'prog'); pr.id = 'prog_' + key(s.name) + '_'; box.appendChild(pr);
   }
   if (s.type === 'video' && saved(s.name)) {
@@ -173,17 +242,138 @@ function buttons(s, spot, small) {
   r.appendChild(a); r.appendChild(c); return r;
 }
 function pick(inputId, s, spot, resume) {
-  if (st.busy) { err('Wait for the upload to finish.'); return; }
+  if (s.type === 'video' && st.vbusy) { err('One video at a time. Photos can keep going.'); return; }
   var inp = $(inputId); inp.value = '';
   inp.onchange = function () {
     var files = Array.prototype.slice.call(inp.files || []); if (!files.length) return;
     if (s.type === 'video') runVideo(files[0], s.name, !!resume);
-    else runPhotos(files, s.name, spot);
+    else addPhotos(files, s.name, spot);
   };
   inp.click();
 }
 
-/* ---------- photos: shrink on the phone, ONE call each (speed fix, 26 Nov) ---------- */
+/* ---------- photos: queue on the phone, send in the background (3 Dec 2026) ----------
+   Each photo is made smaller, saved in the phone's own storage (IndexedDB) with an id, and shown as a thumbnail at once.
+   The pump sends up to 3 at a time. A failed send waits and tries again by itself (the id stops a second copy on the server).
+   Closing the page keeps the queue; it carries on next time this page opens on this phone, for any van. */
+var Q_ = { items: [], live: 0, sent: 0, failRun: 0, t0: 0, lastMs: [], db: null, timer: null };
+var PAR = 3;
+function uid() { return 'q' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+function dbOpen() {
+  return new Promise(function (ok) {
+    try {
+      var r = indexedDB.open('karma_media_queue', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('q', { keyPath: 'uid' }); };
+      r.onsuccess = function () { Q_.db = r.result; ok(); };
+      r.onerror = function () { ok(); };
+    } catch (e) { ok(); }
+  });
+}
+function dbDo(mode, f) {
+  return new Promise(function (ok) {
+    if (!Q_.db) return ok();
+    try { var tx = Q_.db.transaction('q', mode), s = tx.objectStore('q'), r = f(s); tx.oncomplete = function () { ok(r && r.result); }; tx.onerror = function () { ok(); }; }
+    catch (e) { ok(); }
+  });
+}
+function dbLoad() {
+  return dbDo('readonly', function (s) { return s.getAll(); }).then(function (all) {
+    (all || []).sort(function (a, b) { return a.at - b.at; }).forEach(function (q) { q.busy = false; Q_.items.push(q); });
+  });
+}
+function addPhotos(files, sectionName, spot) {
+  err('');
+  var k = 0;
+  var next = function () {
+    if (k >= files.length) return;
+    var f = files[k++], t1 = Date.now();
+    shrink(f).then(function (blob) {
+      var dm = sectionName === 'Damage';
+      var q = { uid: uid(), van: VAN, section: sectionName, spot: spot || '', name: f.name || 'photo.jpg', mime: blob.type || f.type || 'image/jpeg',
+        blob: blob, prep: Date.now() - t1, at: Date.now(), tries: 0, err: '', kind: dm ? 'Damage' : 'Check out', note: dm ? String(st.dmgNote || '').slice(0, 180) : '' };
+      Q_.items.push(q);
+      return dbDo('readwrite', function (s) { return s.put({ uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: 0, err: '', kind: q.kind, note: q.note }); });
+    }).then(function () { redraw(sectionName); pump(); next(); }, function () { next(); });
+  };
+  next();
+}
+function pump() {
+  if (!st.tok) return;
+  clearTimeout(Q_.timer);
+  while (Q_.live < PAR) {
+    var now = Date.now(), q = Q_.items.filter(function (x) { return !x.busy && !(x.waitUntil > now) && !x.stop; })[0];
+    if (!q) break;
+    send(q);
+  }
+  var later = Q_.items.filter(function (x) { return !x.busy && x.waitUntil > Date.now() && !x.stop; });
+  if (later.length) Q_.timer = setTimeout(pump, Math.max(500, Math.min.apply(null, later.map(function (x) { return x.waitUntil; })) - Date.now()));
+  bar();
+}
+function send(q) {
+  q.busy = true; Q_.live++; if (!Q_.t0) Q_.t0 = Date.now(); redraw(q.section);
+  var t1 = Date.now();
+  toB64(q.blob).then(function (b64) {
+    return api('staffMediaPhoto', [st.tok, q.van, { section: q.section, spot: q.spot, mime: q.mime, name: q.name, device: device(), uid: q.uid, kind: q.kind || 'Check out' }, b64, { ms: q.prep, note: q.note || '' }]);
+  }).then(function () {
+    Q_.live--; Q_.sent++; Q_.failRun = 0; Q_.lastMs.push(Date.now() - t1); if (Q_.lastMs.length > 20) Q_.lastMs.shift();
+    Q_.items = Q_.items.filter(function (x) { return x !== q; });
+    try { if (q.url) URL.revokeObjectURL(q.url); } catch (e) {}
+    dbDo('readwrite', function (s) { return s.delete(q.uid); });
+    bump(q); redraw(q.section); pump();
+    if (!Q_.items.some(function (x) { return x.van === VAN; }) && Q_.live === 0) setTimeout(load, 300);   // all sent: read the counts back from the server
+  }, function (e) {
+    Q_.live--; q.busy = false; q.tries++; Q_.failRun++;
+    var hard = e && e.server && !/sign in again|try again|busy|timed out|too many|service/i.test(e.message);
+    q.err = e && e.message || 'Not sent';
+    if (/sign in again/i.test(q.err)) { bar(); return; }                            // waits for the sign in, then pump() carries on
+    if (hard) q.stop = true;                                                        // the server said no (for example a real van in the trial)
+    else q.waitUntil = Date.now() + Math.min(60000, 2000 * Math.pow(2, Math.min(q.tries - 1, 5)));
+    dbDo('readwrite', function (s) { return s.put({ uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: q.tries, err: q.err, kind: q.kind, note: q.note }); });
+    redraw(q.section); pump();
+  });
+}
+function bump(q) {   // count the photo on screen right away, without waiting for the server read
+  var i = st.info; if (!i || q.van !== VAN) return;
+  if (q.kind === 'Damage') { (i.damage = i.damage || []).unshift({ note: q.note, at: 'just now', by: (i.who && i.who.name) || '', file: '' }); return; }
+  (i.plan || []).forEach(function (s) {
+    if (s.name !== q.section) return;
+    s.have++;
+    if (s.parts.length) { s.parts.forEach(function (p) { if (p.name === q.spot) p.have++; }); s.done = s.parts.every(function (p) { return p.have >= p.need; }); }
+    else s.done = s.have >= s.need;
+  });
+  i.doneCount = (i.plan || []).filter(function (s) { return s.done; }).length;
+}
+function redraw(sec) {
+  if (DMG && st.info && st.info.open) { var b0 = $('body'), y = window.scrollY, fo = document.activeElement && document.activeElement.id; b0.innerHTML = ''; renderDamage(st.info, b0); bar(); window.scrollTo(0, y); if (fo === 'dmgNote') $('dmgNote').focus(); return; }
+  var i = st.info, old = $('sec_' + key(sec));
+  if (!i || !old) { bar(); return; }
+  var s = (i.plan || []).filter(function (x) { return x.name === sec; })[0];
+  if (s) old.parentNode.replaceChild(section(s), old);
+  var tot = document.querySelector('#body .tot'); if (tot) tot.textContent = (i.doneCount || 0) + ' of ' + (i.total || 8) + ' sections done (sent photos only)';
+  bar();
+}
+function bar() {
+  var b = $('qbar'), n = Q_.items.length, stuck = Q_.items.filter(function (x) { return x.stop; }), here = Q_.items.filter(function (x) { return x.van === VAN; }).length;
+  b.innerHTML = '';
+  if (!n) { b.className = Q_.sent ? 'done' : ''; b.textContent = Q_.sent ? 'All sent: ' + Q_.sent + ' photos' + (Q_.t0 ? ' in ' + secs(Date.now() - Q_.t0) : '') + '.' + (DMG ? '' : ' Safe to finish in Karma Ops.') : ''; if (!n) Q_.t0 = 0; return; }
+  var avg = Q_.lastMs.length ? Q_.lastMs.reduce(function (a, x) { return a + x; }, 0) / Q_.lastMs.length : 0;
+  if (stuck.length) {
+    b.className = 'bad'; b.appendChild(document.createTextNode(stuck.length + ' photo' + (stuck.length > 1 ? 's' : '') + ' not accepted: ' + stuck[0].err));
+    var rt = el('button', '', 'Try again'); rt.onclick = function () { stuck.forEach(function (x) { x.stop = false; x.waitUntil = 0; }); pump(); }; b.appendChild(rt);
+    return;
+  }
+  if (!st.tok) { b.className = 'bad'; b.textContent = n + ' photos waiting. Sign in and they send by themselves.'; return; }
+  var resting = Q_.live === 0 && Q_.items.every(function (x) { return x.waitUntil > Date.now(); });
+  b.className = resting ? 'bad' : 'wait';
+  b.appendChild(document.createTextNode((resting ? 'No signal? ' : 'Sending: ') + n + ' waiting' + (here !== n ? ' (' + here + ' on K' + VAN + ')' : '') + ', ' + Q_.sent + ' sent' +
+    (avg && !resting ? ', about ' + secs(avg) + ' each' : '') + '. Keep shooting.'));
+  if (resting) { var go = el('button', '', 'Send now'); go.onclick = function () { Q_.items.forEach(function (x) { x.waitUntil = 0; }); pump(); }; b.appendChild(go); }
+}
+window.addEventListener('online', function () { Q_.items.forEach(function (x) { x.waitUntil = 0; }); pump(); });
+window.addEventListener('beforeunload', function (e) { if (Q_.items.length) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) pump(); });
+
+/* ---------- photo shrink (unchanged) ---------- */
 function shrink(file) {
   return new Promise(function (ok) {
     var img = new Image(), url = URL.createObjectURL(file);
@@ -197,40 +387,21 @@ function shrink(file) {
     img.src = url;
   });
 }
-function runPhotos(files, sectionName, spot) {
-  st.busy = true; err(''); var p = $('prog_' + key(sectionName) + '_' + key(spot)), done = 0, t0 = Date.now(), sent = 0;
-  p.innerHTML = ''; var line = el('div', '', ''), bar = el('div', 'bar'), fill = el('i'); bar.appendChild(fill); p.appendChild(line); p.appendChild(bar);
-  var next = function (k) {
-    if (k >= files.length) { st.busy = false; line.textContent = done + ' of ' + files.length + ' photos saved, ' + mb(sent) + ' in ' + secs(Date.now() - t0) + '.'; setTimeout(load, 400); return; }
-    line.textContent = 'Photo ' + (k + 1) + ' of ' + files.length + ': getting it ready';
-    var t1 = Date.now(), size = 0;
-    shrink(files[k]).then(function (blob) {
-      size = blob.size;
-      line.textContent = 'Photo ' + (k + 1) + ' of ' + files.length + ': uploading ' + mb(blob.size);
-      return toB64(blob).then(function (b64) {
-        return api('staffMediaPhoto', [st.tok, VAN, { section: sectionName, spot: spot, mime: blob.type || files[k].type || 'image/jpeg', name: files[k].name || 'photo.jpg', device: device() }, b64, { ms: Date.now() - t1 }]);
-      });
-    }).then(function () { done++; sent += size; fill.style.width = Math.round(done / files.length * 100) + '%'; next(k + 1); },
-      function (e) { st.busy = false; err('Photo ' + (k + 1) + ' did not save: ' + e.message + ' Tap the button again to add it.'); });
-  };
-  next(0);
-}
-
 /* ---------- video: full quality, 4 MB pieces, carries on after a dropped signal ---------- */
 function saved(sec) { try { return JSON.parse(localStorage.getItem('kmedia_up_' + VAN + '_' + key(sec)) || 'null'); } catch (e) { return null; } }
 function keep(sec, o) { try { if (o) localStorage.setItem('kmedia_up_' + VAN + '_' + key(sec), JSON.stringify(o)); else localStorage.removeItem('kmedia_up_' + VAN + '_' + key(sec)); } catch (e) {} }
 function runVideo(file, sectionName, resume) {
-  st.busy = true; err(''); var p = $('prog_' + key(sectionName) + '_'); p.innerHTML = '';
+  st.vbusy = true; err(''); var p = $('prog_' + key(sectionName) + '_'); p.innerHTML = '';
   var line = el('div', '', 'Video ' + mb(file.size) + ': starting'), bar = el('div', 'bar'), fill = el('i'); bar.appendChild(fill); p.appendChild(line); p.appendChild(bar);
   var k = saved(sectionName), same = k && k.name === file.name && k.size === file.size;
-  if (resume && !same) { st.busy = false; err('That is not the same video. Pick ' + (k ? k.name : 'the video you started') + '.'); return; }
+  if (resume && !same) { st.vbusy = false; err('That is not the same video. Pick ' + (k ? k.name : 'the video you started') + '.'); return; }
   upload(file, { section: sectionName, mime: file.type || 'video/quicktime', name: file.name || 'video.mov' }, function (done, total, ms) {
     fill.style.width = Math.round(done / total * 100) + '%';
     var rate = ms > 0 ? (done / 1048576) / (ms / 1000) : 0;
     line.textContent = 'Video: ' + mb(done) + ' of ' + mb(total) + (rate ? ', ' + rate.toFixed(1) + ' MB/s' : '');
   }, same ? k : null).then(function (r) {
-    keep(sectionName, null); st.busy = false; line.textContent = 'Video saved: ' + mb(r.size) + ' in ' + secs(r.ms) + '.'; setTimeout(load, 400);
-  }, function (e) { st.busy = false; err('The video stopped: ' + e.message + ' Tap Carry on and pick the same video.'); render(); });
+    keep(sectionName, null); st.vbusy = false; line.textContent = 'Video saved: ' + mb(r.size) + ' in ' + secs(r.ms) + '.'; setTimeout(load, 400);
+  }, function (e) { st.vbusy = false; err('The video stopped: ' + e.message + ' Tap Carry on and pick the same video.'); render(); });
 }
 
 /* one video: start (or carry on), then pieces until Drive says done */
@@ -260,11 +431,11 @@ function upload(blob, meta, onProg, carry) {
 }
 function toB64(b) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1] || ''); }; r.onerror = function () { no(new Error('Could not read the file.')); }; r.readAsDataURL(b); }); }
 
-/* ---------- mock (layout check, nothing sent) ---------- */
+/* ---------- mock (layout check, nothing sent; &fail=1 drops 1 in 4 sends, &ms=N sets the send time) ---------- */
 var MK_PLAN = [['Roof', 'photo', 8], ['Exterior', 'photo', 0, [['Windshield', 3], ['Front', 3], ['Driver side', 4], ['Rear', 3], ['Passenger side', 4]]],
   ['Bumper corners', 'photo', 0, [['Front left', 1], ['Front right', 1], ['Rear left', 1], ['Rear right', 1]]], ['Cargo', 'photo', 3], ['Dash', 'photo', 1],
   ['VCR pages', 'photo', 0, [['VCR page 1', 1], ['VCR page 2', 1], ['VCR page 3', 1]]], ['Exterior video', 'video', 1], ['Interior video', 'video', 1]];
-var mk = { rows: [], last: [], up: {} };
+var mk = { rows: [], last: [], up: {}, seen: {}, dmg: [] }, MK_FAIL = Q.get('fail') === '1', MK_MS = Number(Q.get('ms')) || 120;
 function mkPlan() {
   var out = MK_PLAN.map(function (p) {
     var rs = mk.rows.filter(function (r) { return r.section === p[0]; }), parts = (p[3] || []).map(function (z) { return { name: z[0], need: z[1], have: rs.filter(function (r) { return r.spot === z[0]; }).length }; });
@@ -276,19 +447,22 @@ function mkPlan() {
 }
 function mockApi(fn, a) {
   return new Promise(function (ok, no) { setTimeout(function () {
-    if (fn === 'staffMediaInfo') { var pl = mkPlan(); return ok({ ok: true, who: { name: 'Test Person', role: 'Owner', lead: true }, van: VAN, open: VAN === '999', plan: pl,
+    if (fn === 'staffMediaInfo') { var pl = mkPlan(); return ok({ damage: mk.dmg.slice(), damageNote: 'Mock damage note.', ok: true, who: { name: 'Test Person', role: 'Owner', lead: true }, van: VAN, open: VAN === '999', plan: pl,
       doneCount: pl.filter(function (s) { return s.done; }).length, total: 8, last: mk.last, chunk: 4194304, today: '2026-11-26',
       pickup: { found: true, res: '999001', ok: false, text: 'Pickup 2026-11-30 12:00 (reservation 999001): in 86 hours. Too early: photos must be within 48 hours of pickup.' } }); }
-    if (fn === 'staffMediaPhoto') { var m = a[2], n = Math.round(a[3].length * 3 / 4); mk.rows.push({ section: m.section, spot: m.spot }); mk.last.unshift({ section: m.section, spot: m.spot, bytes: n, ms: 300, at: 'now', by: 'Test' }); return ok({ ok: true, done: true, captureId: 'MC-MOCK' }); }
+    if (fn === 'staffPassIssue') return ok({ ok: true, pass: 'kp1.' + 'M'.repeat(43), name: 'Test Person', role: 'Owner' });
+    if (fn === 'staffPassEnd') return ok({ ok: true });
+    if (fn === 'staffMediaPhoto' && MK_FAIL && Math.random() < 0.25) return no(new Error('mock: network dropped'));
+    if (fn === 'staffMediaPhoto') { var m = a[2], n = Math.round(a[3].length * 3 / 4); if (mk.seen[m.uid]) return ok({ ok: true, done: true, captureId: mk.seen[m.uid], repeat: true }); mk.seen[m.uid] = 'MC-MOCK' + mk.rows.length; if (m.kind === 'Damage') { mk.dmg.unshift({ note: a[4].note, at: 'now', by: 'Test', file: 'F' + mk.dmg.length }); return ok({ ok: true, done: true, captureId: 'MC-D' }); } mk.rows.push({ section: m.section, spot: m.spot }); mk.last.unshift({ section: m.section, spot: m.spot, bytes: n, ms: 300, at: 'now', by: 'Test' }); return ok({ ok: true, done: true, captureId: 'MC-MOCK' }); }
     if (fn === 'staffMediaStart') { var id = 'MU-' + Date.now(); mk.up[id] = a[2]; return ok({ ok: true, id: id, chunk: 4194304 }); }
     if (fn === 'staffMediaChunk') { var u = mk.up[a[1]], nx = a[3] + Math.round(a[2].length * 3 / 4); if (nx >= u.size) { mk.rows.push({ section: u.section, spot: '' }); mk.last.unshift({ section: u.section, bytes: u.size, ms: a[4].ms, at: 'now', by: 'Test' }); return ok({ ok: true, done: true }); } return ok({ ok: true, done: false, next: nx }); }
     if (fn === 'staffMediaResume') return ok({ ok: true, done: false, next: 0 });
     no(new Error('mock: unknown ' + fn));
-  }, 120); });
+  }, fn === 'staffMediaPhoto' ? MK_MS * (0.6 + Math.random() * 0.8) : 120); });
 }
 
 if (!VAN) { $('body').appendChild(el('p', '', 'No van number. Open this page from Karma Ops or add ?van= and the number.')); }
-else { st.tok = getTok(); if (st.tok) load(); else signIn(); }
+else dbOpen().then(dbLoad).then(function () { st.tok = getTok(); bar(); if (st.tok) { load(); pump(); } else signIn(); });
 </script>
 </body>
 </html>
