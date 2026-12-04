@@ -2191,10 +2191,22 @@ var STAFF_CLIENT_ID = '484799108958-2lnlt0dvjaum83hf4am60aheugtgbeoh.apps.google
 var sv = { tok: '', data: null, tab: 'out', edit: null, x: null };
 // 4 Dec 2026: one sign in per phone. The photos page (media.html, same site) swaps the Google sign in for a Karma staff pass kept in
 // localStorage 'kstaffpass'; this page now uses the same pass, so signing in on either page covers both, until the person leaves the Staff list.
+// 4 Dec 2026, one sign in: Karma Ops puts the person's own page key on the end of the link (#kp=kp1....). Keep it for this visit,
+// save it like a staff pass, and take it out of the address bar. A key from the link is never ended by Sign out on this page.
+var KP_FROM_LINK = (function () {
+  try {
+    var m = /(?:^|[#&])kp=(kp1\.[A-Za-z0-9_-]{43})(?:&|$)/.exec(String(location.hash || '').replace(/^#/, ''));
+    if (!m) return '';
+    try { localStorage.setItem('kstaffpass', m[1]); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    return m[1];
+  } catch (e) { return ''; }
+})();
+var KP_LINK = KP_FROM_LINK;
 var SV_PASS = 'kstaffpass';
 function svGoogleTok() { try { var o = JSON.parse(sessionStorage.getItem('kstafftok') || 'null'); if (o && o.exp > Date.now()) return o.t; } catch (e) {} return ''; }
-function svToken() { if (!sv.noPass) { try { var p = localStorage.getItem(SV_PASS); if (p && /^kp1\./.test(p)) return p; } catch (e) {} } return svGoogleTok(); }
-function svDropTok() { try { localStorage.removeItem(SV_PASS); sessionStorage.removeItem('kstafftok'); } catch (x) {} sv.tok = ''; }
+function svToken() { if (!sv.noPass && KP_LINK) return KP_LINK; if (!sv.noPass) { try { var p = localStorage.getItem(SV_PASS); if (p && /^kp1\./.test(p)) return p; } catch (e) {} } return svGoogleTok(); }
+function svDropTok() { KP_LINK = ''; try { localStorage.removeItem(SV_PASS); sessionStorage.removeItem('kstafftok'); } catch (x) {} sv.tok = ''; }
 function svDevice() { var u = navigator.userAgent || ''; return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : 'Browser') + ' VCR page'; }
 function svPassThenLoad() {   // after a Google sign in: get a staff pass for this phone; if that fails, the Google sign in still works for this visit
   if (sv.noPass || !window.google || !google.script) { svLoad(); return; }
@@ -2308,7 +2320,7 @@ function svPast() {
 function svRender() {
   var d = sv.data, b = $('svBody'); clear(b);
   var w = el('div', 'svwho', 'Signed in as ' + d.who.name + ' (' + d.who.role + ')' + (d.who.lead ? '. You can approve, change and remove marks.' : '. Your marks wait for a lead.'));
-  var so = el('a', '', ' Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); var t = sv.tok; if (/^kp1\./.test(t || '')) try { google.script.run.withSuccessHandler(function () {}).withFailureHandler(function () {}).staffPassEnd(t); } catch (x) {} svDropTok(); svSignIn(); }; w.appendChild(so); b.appendChild(w);
+  var so = el('a', '', ' Sign out'); so.href = '#'; so.onclick = function (e) { e.preventDefault(); var t = sv.tok; if (/^kp1\./.test(t || '') && t !== KP_FROM_LINK) try { google.script.run.withSuccessHandler(function () {}).withFailureHandler(function () {}).staffPassEnd(t); } catch (x) {} svDropTok(); svSignIn(); }; w.appendChild(so); b.appendChild(w);
   var waiting = d.marks.filter(function (m) { return m.status === 'Pending' || m.status === 'Guest report'; });
   var todo = (sv.x && sv.x.todo) || [], fixed = (sv.x && sv.x.fixed) || [];
   if (waiting.length || todo.length || fixed.length) {
