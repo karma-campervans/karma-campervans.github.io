@@ -73,6 +73,7 @@
 .stepline { display:block; width:100%; text-align:left; background:#fff; border:0; border-bottom:1px solid var(--line); padding:10px 4px; font-size:16px; color:#222; }
 .stepline.ok { color:var(--ok); } .shots h3, h3.vh { margin:16px 0 4px; font-size:15px; text-transform:uppercase; color:var(--grey); }
 .findone { border:2px solid var(--ok); border-radius:12px; padding:14px; margin:10px 0; text-align:center; color:#222; }
+.warnbox { border:2px solid #d98c00; border-radius:12px; padding:14px; margin:10px 0; color:#222; background:#fff7e6; } .warnbox .big { font-size:20px; font-weight:800; color:#b36b00; } .warnbox .strong { font-weight:700; }
 .findone .big { font-size:22px; font-weight:800; color:var(--ok); } .findone .strong { font-weight:700; }
 </style>
 </head>
@@ -278,26 +279,49 @@ function renderWalk(b) {
   b.appendChild(el('div', 'note', 'Film the slate first. Videos send as soon as you pick them.'));
   ['Exterior video', 'Interior video'].forEach(function (nm) { var s = planOf(nm); if (s) b.appendChild(section(s)); });
   var fin = el('button', 'btn primary next', 'Finished: back to Karma Ops');
-  fin.onclick = finish; b.appendChild(fin);
+  fin.onclick = function () { finish(false); }; b.appendChild(fin);
   var fs = el('div', 'note'); fs.id = 'finMsg'; b.appendChild(fs);
+  if (st.fin) setTimeout(st.fin, 0);   // a refresh after a send must not wipe the Finished message
 }
-function appLink() { return 'https://www.appsheet.com/start/3f1e2900-c3f4-46a2-89b3-ec29ed4eb0e2#control=Vans_Detail&row=' + encodeURIComponent(VAN); }
-function finish() {
+// 4 Dec 2026: plain start, no #control. Karma Ops start opens Check out steps for an open test van check out (VCR thread, 1.000953).
+function appLink() { return 'https://www.appsheet.com/start/3f1e2900-c3f4-46a2-89b3-ec29ed4eb0e2'; }
+var VIDS = ['Exterior video', 'Interior video'];
+function vidsLeft() { return VIDS.filter(function (nm) { var s = planOf(nm); return s && !s.done; }); }
+function finish(force) {
   STEPS.forEach(function (s) { releaseKey(s.hold); });
-  var m = $('finMsg');
+  // 4 Dec 2026 (K998): videos stay required, so warn before leaving. Karma Ops shows 6 of 8 and no Finish check out until both are sent.
+  var vl = st.vbusy ? [] : vidsLeft(), po = STEPS.filter(function (s, n) { return !stepDone(n); }).length;
+  if (!force && (vl.length || po)) {
+    st.fin = function () {
+      var m = $('finMsg'); if (!m) return; m.innerHTML = '';
+      var w = el('div', 'warnbox');
+      var miss = []; if (po) miss.push(po + ' photo step' + (po === 1 ? '' : 's')); if (vl.length) miss.push(vl.length + ' video' + (vl.length === 1 ? '' : 's') + ' (' + vl.join(', ').toLowerCase() + ')');
+      w.appendChild(el('div', 'strong', miss.join(' and ') + ' not done.'));
+      w.appendChild(el('p', '', 'Photos and video stays open in Karma Ops, and Finish check out does not show, until they are sent.'));
+      m.appendChild(w);
+      if (vl.length) { var r = el('button', 'btn primary', 'Record now: ' + vl[0].toLowerCase()); r.onclick = function () { st.fin = null; m.innerHTML = ''; pick('fVidCam', planOf(vl[0]), '', false); }; m.appendChild(r); }
+      else { var c = el('button', 'btn primary', 'Take the missing photos'); c.onclick = function () { st.fin = null; m.innerHTML = ''; camOpen(firstOpen()); }; m.appendChild(c); }
+      var f = el('button', 'btn small', 'Finish anyway'); f.onclick = function () { finish(true); }; m.appendChild(f);
+    };
+    st.fin(); return;
+  }
   var wait = function () {
+    var m = $('finMsg'); if (!m) { setTimeout(wait, 800); return; }
     var n = Q_.items.filter(function (x) { return x.van === VAN; }).length;
-    if (n || Q_.live) { m.textContent = 'Sending the last ' + n + ' photo' + (n === 1 ? '' : 's') + '. Keep this page open.'; setTimeout(wait, 800); return; }
-    // 4 Dec 2026: opening the Karma Ops link from a phone browser restarts Karma Ops at Scan a van, so close the page when we can,
-    // otherwise say how to go back (same as the VCR check out page). The link stays as a second choice.
-    try { window.close(); } catch (e) {}
-    m.innerHTML = '';
-    var dn = el('div', 'findone'); dn.appendChild(el('div', 'big', '✓ Photos and video saved'));
-    dn.appendChild(el('p', '', 'Go back to Karma Ops. Your check out is still open there.'));
-    dn.appendChild(el('p', 'strong', 'iPhone: tap ◀ AppSheet in the top left corner. Android: tap Back.'));
-    dn.appendChild(el('p', 'note', 'Pull down to refresh. Photos and video turns done.'));
-    m.appendChild(dn);
-    var a = el('button', 'btn small', 'Open Karma Ops instead'); a.onclick = function () { location.href = appLink(); }; m.appendChild(a);
+    if (n || Q_.live || st.vbusy) { st.fin = null; m.textContent = st.vbusy && !n ? 'Video still sending. Keep this page open.' : 'Sending the last ' + n + ' photo' + (n === 1 ? '' : 's') + '. Keep this page open.'; setTimeout(wait, 800); return; }
+    // Go straight back to Karma Ops (Jeff's go, 4 Dec). The how to go back panel shows first in case the jump fails.
+    st.fin = function () {
+      var m2 = $('finMsg'); if (!m2) return; m2.innerHTML = '';
+      var left = vidsLeft().length + STEPS.filter(function (s, k) { return !stepDone(k); }).length;
+      var dn = el('div', left ? 'warnbox' : 'findone'); dn.appendChild(el('div', 'big', left ? 'Saved what was taken' : '✓ Photos and video saved'));
+      dn.appendChild(el('p', '', 'Go back to Karma Ops. Your check out is still open there.'));
+      dn.appendChild(el('p', 'strong', 'iPhone: tap ◀ AppSheet in the top left corner. Android: tap Back.'));
+      dn.appendChild(el('p', 'note', left ? 'Photos and video stays open in Karma Ops until the rest is sent.' : 'Pull down to refresh. Photos and video turns done.'));
+      m2.appendChild(dn);
+      var a = el('button', 'btn small', 'Open Karma Ops instead'); a.onclick = function () { location.href = appLink(); }; m2.appendChild(a);
+    };
+    st.fin();
+    setTimeout(function () { location.href = appLink(); }, 600);   // one tap back to Karma Ops; the panel above stays as the fallback
   };
   wait();
 }
@@ -544,7 +568,7 @@ function bar() {
   var b = $('qbar'), held = Q_.items.filter(function (x) { return x.hold && x.van === VAN; }), n = Q_.items.length - held.length, stuck = Q_.items.filter(function (x) { return x.stop; }), here = Q_.items.filter(function (x) { return x.van === VAN && !x.hold; }).length;
   b.innerHTML = '';
   if (!n && held.length) { b.className = 'wait'; b.textContent = held.length + ' photo' + (held.length > 1 ? 's' : '') + ' held in ' + held[0].hold + '. Tap Next to send ' + (held.length > 1 ? 'them' : 'it') + '.'; return; }
-  if (!n) { b.className = Q_.sent ? 'done' : ''; b.textContent = Q_.sent ? 'All sent: ' + Q_.sent + ' photos' + (Q_.t0 ? ' in ' + secs(Date.now() - Q_.t0) : '') + '.' + (DMG ? '' : ' Safe to finish in Karma Ops.') : ''; if (!n) Q_.t0 = 0; return; }
+  if (!n) { b.className = Q_.sent ? 'done' : ''; b.textContent = Q_.sent ? 'All sent: ' + Q_.sent + ' photos' + (Q_.t0 ? ' in ' + secs(Date.now() - Q_.t0) : '') + '.' + (DMG ? '' : (st.info && vidsLeft().length ? ' Videos still to do.' : ' Safe to finish in Karma Ops.')) : ''; if (!n) Q_.t0 = 0; return; }
   var avg = Q_.lastMs.length ? Q_.lastMs.reduce(function (a, x) { return a + x; }, 0) / Q_.lastMs.length : 0;
   if (stuck.length) {
     b.className = 'bad'; b.appendChild(document.createTextNode(stuck.length + ' photo' + (stuck.length > 1 ? 's' : '') + ' not accepted: ' + stuck[0].err));
