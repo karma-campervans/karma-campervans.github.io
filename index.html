@@ -2635,7 +2635,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
   // iPhone does not let a page that Karma Ops opened in Safari close itself, so the page opens Karma Ops instead. The panel stays as a fallback.
   function coFinishTest() {
     co.state = 'closed'; co.msg = ''; svRender(); try { window.scrollTo(0, 0); } catch (x) {}
-    setTimeout(function () { location.href = FLOOR_APP_URL; }, 150);
+    // 4 Dec 22:45: no reopen. Inside the Karma Ops iPhone app this page runs in its own browser, so reopening Karma Ops here loaded a second copy that asked for Google again; the real app behind stayed stale.
   }
   function coScreen() {
     var body = $('svBody'); if (!body || !sv.data) return;
@@ -2678,10 +2678,9 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
     } else if (co.state === 'closed') {
       var dn = el('div', 'svrow'); dn.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:14px;margin:8px 0;text-align:center';
       dn.appendChild(el('div', '', 'VCR saved')).style.cssText = 'font-size:22px;font-weight:800;color:#1c8a4a';
-      dn.appendChild(el('p', '', 'Opening Karma Ops at your check out. 4. VCR check out shows done.'));
-      dn.appendChild(el('p', 'muted', 'If Karma Ops does not open, tap Open Karma Ops, or on iPhone tap \u25C0 AppSheet in the top left corner and pull down to refresh.'));
+      dn.appendChild(el('p', '', 'Done. Tap Close (top left) and pull down in Karma Ops to refresh. 4. VCR check out then shows done.')).style.cssText = 'font-size:18px;font-weight:700';
+      dn.appendChild(el('p', 'muted', 'Android: tap Back.'));
       box.appendChild(dn);
-      box.appendChild(btn('Open Karma Ops', 'primary', function () { location.href = FLOOR_APP_URL; }));
       box.appendChild(btn('Back to the report', '', function () { co.state = 'done'; svRender(); }));
     } else {
       var so = co.so || {};
