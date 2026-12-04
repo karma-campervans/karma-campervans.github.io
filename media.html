@@ -129,13 +129,26 @@ function api(fn, args) {
 
 /* ---------- staff sign in: Google once per phone, then a Karma staff pass kept on the phone (3 Dec 2026) ----------
    The pass has no end date. It stops when the person leaves the Staff list (active N or a left_on date) or taps Sign out. */
+// 4 Dec 2026, one sign in: Karma Ops puts the person's own page key on the end of the link (#kp=kp1....). Keep it for this visit,
+// save it like a staff pass, and take it out of the address bar. A key from the link is never ended by Sign out on this page.
+var KP_FROM_LINK = (function () {
+  try {
+    var m = /(?:^|[#&])kp=(kp1\.[A-Za-z0-9_-]{43})(?:&|$)/.exec(String(location.hash || '').replace(/^#/, ''));
+    if (!m) return '';
+    try { localStorage.setItem('kstaffpass', m[1]); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    return m[1];
+  } catch (e) { return ''; }
+})();
+var KP_LINK = KP_FROM_LINK;
 var PASS_KEY = 'kstaffpass';
 function getTok() {
+  if (KP_LINK) return KP_LINK;
   try { var p = localStorage.getItem(PASS_KEY); if (p) return p; } catch (e) {}
   try { var o = JSON.parse(sessionStorage.getItem('kstafftok') || 'null'); if (o && o.exp > Date.now()) return o.t; } catch (e) {}
   return '';
 }
-function dropTok() { try { localStorage.removeItem(PASS_KEY); sessionStorage.removeItem('kstafftok'); } catch (x) {} st.tok = ''; }
+function dropTok() { KP_LINK = ''; try { localStorage.removeItem(PASS_KEY); sessionStorage.removeItem('kstafftok'); } catch (x) {} st.tok = ''; }
 function saveGoogle(t) {   // old path, used only if the pass cannot be made
   var exp = Date.now() + 50 * 60e3;
   try { var p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); if (p.exp) exp = p.exp * 1000 - 60e3; } catch (e) {}
@@ -163,7 +176,7 @@ function signIn() {
 }
 function signOut() {
   if (Q_.items.length && !confirmOut()) return;
-  var t = st.tok; dropTok(); if (/^kp1\./.test(t)) api('staffPassEnd', [t]).catch(function () {});
+  var t = st.tok; dropTok(); if (/^kp1\./.test(t) && t !== KP_FROM_LINK) api('staffPassEnd', [t]).catch(function () {});
   signIn();
 }
 function confirmOut() { return window.confirm(Q_.items.length + ' photos have not sent yet. They stay on this phone and send after the next sign in. Sign out anyway?'); }
