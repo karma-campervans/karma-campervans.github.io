@@ -214,6 +214,7 @@ function render() {
 /* ---------- damage photos (3 Dec 2026): media.html?van=N&dmg=1. Camera or camera roll, any number, same queue. ---------- */
 var DMG_S = { name: 'Damage', type: 'photo', need: 1, have: 0, done: false, parts: [] };
 function renderDamage(i, b) {
+  if (DGUIDE) return renderDamageGuided(i, b);
   $('hd').textContent = 'K' + VAN + ' damage photos';
   b.appendChild(el('p', 'note', i.damageNote || ''));
   var lab = el('div', 'cnt', 'What and where (goes with the next photos you add):'); b.appendChild(lab);
@@ -226,6 +227,131 @@ function renderDamage(i, b) {
   box.appendChild(el('div', 'cnt', (i.damage || []).length + ' sent on K' + VAN + (wn ? ', ' + wn + ' waiting' : '')));
   box.appendChild(buttons(DMG_S, '', false)); box.appendChild(thumbs('Damage', ''));
   b.appendChild(box);
+  var l = $('list'); l.innerHTML = '';
+  if ((i.damage || []).length) {
+    l.appendChild(el('b', '', 'Damage photos sent on K' + VAN + ' (newest first)'));
+    i.damage.forEach(function (x) {
+      var d = el('div', '', (x.note ? x.note + ': ' : '') + x.at + ', ' + x.by + ' ');
+      if (x.file) { var a = el('a', '', 'Open'); a.href = 'https://drive.google.com/file/d/' + encodeURIComponent(x.file) + '/view'; a.target = '_blank'; a.rel = 'noopener'; d.appendChild(a); }
+      l.appendChild(d);
+    });
+  }
+}
+/* ---------- guided damage (4 Dec 2026, Jeff 00:27 'go'), test vans 980 and up: one damage at a time.
+   Where, type and a description first (all required), then 4 photos, each must turn green before Next:
+   wide (where it is on the van), close-up angle 1, close-up angle 2, size (hand or phone beside it).
+   Server unchanged: kind and section Damage, spot 'D<n> <shot>', note 'Damage <n>: <where>, <type>. <description> (<shot>)'. ---------- */
+var DGUIDE = DMG && Number(VAN) >= 980;
+var DG_WHERE = ['Front', 'Driver side', 'Rear', 'Passenger side', 'Roof', 'Inside'];
+var DG_TYPE = ['Scratch', 'Dent', 'Crack', 'Chip', 'Tear', 'Stain', 'Other'];
+var DG_SHOTS = [
+  { k: 'Wide', label: 'Wide: show where it is on the van', tip: 'Step back so the damage and that part of the van are both in the photo.' },
+  { k: 'Angle 1', label: 'Close-up, angle 1', tip: 'Shade or block the sun so there is no glare. Fill the screen with the damage.' },
+  { k: 'Angle 2', label: 'Close-up, angle 2', tip: 'Move to the other side so the light falls differently. No glare.' },
+  { k: 'Size', label: 'Size: hand or phone beside it', tip: 'Hold your hand or phone right beside the damage, same distance as the close-up.' }
+];
+var DG = { on: false, cur: null, items: [], form: null, fin: false };
+function dgDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function dgKey() { return 'kdg_' + VAN + '_' + dgDay(); }
+function dgLoad() { try { var o = JSON.parse(localStorage.getItem(dgKey()) || 'null'); if (o && o.items) { DG.items = o.items; DG.cur = o.cur; } } catch (e) {} }
+function dgSave() { try { localStorage.setItem(dgKey(), JSON.stringify({ items: DG.items, cur: DG.cur })); } catch (e) {} }
+function dgItem(n) { return DG.items.filter(function (x) { return x.n === n; })[0]; }
+function dgSteps(it) {
+  return DG_SHOTS.map(function (h) {
+    var sp = ('D' + it.n + ' ' + h.k).slice(0, 40);
+    return { dmg: true, item: it, k: h.k, tip: h.tip, part: 'Damage ' + it.n + ': ' + it.where + ', ' + it.type.toLowerCase(), hold: '',
+      it: { sec: 'Damage', spot: sp, label: h.label, shots: [h.label] },
+      note: ('Damage ' + it.n + ': ' + it.where + ', ' + it.type + '. ' + it.desc + ' (' + h.label + ')').slice(0, 200) };
+  });
+}
+function dgBump(spot) {
+  var m = /^D(\d+) (.+)$/.exec(String(spot || '')); if (!m) return;
+  var it = dgItem(Number(m[1])); if (!it) return;
+  it.got[m[2]] = (it.got[m[2]] || 0) + 1; dgSave();
+}
+function dgDoneShots(it) { return DG_SHOTS.filter(function (h) { return (it.got[h.k] || 0) > 0; }).length; }
+function CS() { return DG.on && DG.cur != null ? dgSteps(dgItem(DG.cur)) : STEPS; }
+function csHave(s) {
+  if (!s.dmg) return itemHave(s.it);
+  var pend = Q_.items.filter(function (q) { return q.pending && q.van === VAN && q.spot === s.it.spot; }).length;
+  return (s.item.got[s.k] || 0) + pend;
+}
+function csNeed(s) { return s.dmg ? 1 : itemNeed(s.it); }
+function csDone(n) { var s = CS()[n]; return csHave(s) >= csNeed(s); }
+function pageLink(dmg) { return location.pathname + '?van=' + VAN + (dmg ? '&dmg=1' : '') + (KP_LINK ? '#kp=' + KP_LINK : ''); }
+function dgFirstOpen(it) { for (var j = 0; j < DG_SHOTS.length; j++) if (!((it.got[DG_SHOTS[j].k] || 0) > 0)) return j; return -1; }
+function dgShoot(it, j) { DG.cur = it.n; dgSave(); DG.on = true; camOpen(j < 0 ? 0 : j); }
+function chips(list, val, on) {
+  var w = el('div', 'steps');
+  list.forEach(function (x) { var c = el('button', 'stp' + (x === val ? ' on' : ''), x); c.type = 'button'; c.onclick = function () { on(x); }; w.appendChild(c); });
+  return w;
+}
+function renderDamageGuided(i, b) {
+  if (!DG.loaded) { dgLoad(); DG.loaded = true; }
+  $('hd').textContent = 'K' + VAN + ' damage photos';
+  var cur = DG.cur != null ? dgItem(DG.cur) : null;
+  if (cur && dgDoneShots(cur) >= DG_SHOTS.length && !DG.showDone) cur = null;
+  if (DG.form) {   // where, type, description: all three before the camera
+    var f = DG.form, n = DG.items.length + 1;
+    b.appendChild(el('div', 'tot', 'Damage ' + n + ': what and where'));
+    b.appendChild(el('div', 'cnt', '1. Where on the van'));
+    b.appendChild(chips(DG_WHERE, f.where, function (x) { f.where = x; redraw('Damage'); }));
+    b.appendChild(el('div', 'cnt', '2. What kind'));
+    b.appendChild(chips(DG_TYPE, f.type, function (x) { f.type = x; redraw('Damage'); }));
+    b.appendChild(el('div', 'cnt', '3. Describe it (size, exact spot)'));
+    var t = el('input'); t.id = 'dgDesc'; t.type = 'text'; t.maxLength = 120; t.placeholder = 'For example: 5 cm scratch below the sliding door handle';
+    t.style.cssText = 'width:100%;padding:12px;font-size:16px;border:1.5px solid var(--grey);border-radius:10px;margin:6px 0 4px;';
+    t.value = f.desc || ''; b.appendChild(t);
+    var go = el('button', 'btn primary next', 'Next: take the 4 photos');
+    var okf = function () { return f.where && f.type && String(f.desc || '').trim().length >= 3; };
+    go.style.opacity = okf() ? '1' : '.45';
+    t.oninput = function () { f.desc = t.value; go.style.opacity = okf() ? '1' : '.45'; };
+    var fm = el('div', 'err'); fm.id = 'dgErr';
+    go.onclick = function () {
+      if (!okf()) { fm.textContent = !f.where ? 'Pick where on the van.' : (!f.type ? 'Pick what kind.' : 'Add a short description.'); return; }
+      var it = { n: n, where: f.where, type: f.type, desc: String(f.desc).trim().replace(/\s+/g, ' ').slice(0, 120), got: {} };
+      DG.items.push(it); DG.form = null; DG.showDone = true; dgShoot(it, 0);
+    };
+    b.appendChild(go); b.appendChild(fm);
+    var cx = el('button', 'btn small', 'Cancel'); cx.onclick = function () { DG.form = null; render(); }; b.appendChild(cx);
+  } else if (cur) {   // one damage: its 4 photos
+    var dn = dgDoneShots(cur), all = dn >= DG_SHOTS.length;
+    b.appendChild(el('div', 'tot', 'Damage ' + cur.n + ': ' + cur.where + ', ' + cur.type.toLowerCase()));
+    b.appendChild(el('div', 'note', cur.desc));
+    b.appendChild(el('div', 'tot', (all ? '✓ ' : '') + 'Photos: ' + dn + ' of ' + DG_SHOTS.length));
+    var box = el('div', 'shots');
+    DG_SHOTS.forEach(function (h, j) {
+      var ok = (cur.got[h.k] || 0) > 0, r = el('button', 'stepline' + (ok ? ' ok' : ''), (ok ? '✓ ' : '○ ') + h.label);
+      r.onclick = function () { dgShoot(cur, j); }; box.appendChild(r);
+    });
+    b.appendChild(box);
+    if (!all) {
+      var sh = el('button', 'btn primary shoot', dn ? 'Carry on: ' + DG_SHOTS[dgFirstOpen(cur)].label : 'Take the photos');
+      sh.onclick = function () { dgShoot(cur, dgFirstOpen(cur)); }; b.appendChild(sh);
+      b.appendChild(el('p', 'note', 'Shade or block the sun so there is no glare. All 4 photos are needed for each damage.'));
+    } else {
+      var ad = el('button', 'btn primary', '+ Add another damage'); ad.onclick = function () { DG.showDone = false; DG.cur = null; dgSave(); DG.form = {}; render(); }; b.appendChild(ad);
+      var fi = el('button', 'btn next', 'Finished: no more damage'); fi.onclick = function () { DG.showDone = false; DG.cur = null; dgSave(); DG.fin = true; render(); }; b.appendChild(fi);
+    }
+  } else {   // start, or the list of damage done this visit
+    var open = DG.items.filter(function (x) { return dgDoneShots(x) < DG_SHOTS.length; })[0];
+    if (open) { var co = el('button', 'btn primary shoot', 'Carry on: damage ' + open.n + ' (' + dgDoneShots(open) + ' of 4 photos)'); co.onclick = function () { DG.cur = open.n; DG.showDone = true; dgSave(); render(); }; b.appendChild(co); }
+    if (DG.items.length) {
+      b.appendChild(el('div', 'tot', 'Damage on K' + VAN + ' today: ' + DG.items.length));
+      var bx = el('div', 'shots');
+      DG.items.forEach(function (x) { var ok = dgDoneShots(x) >= DG_SHOTS.length; bx.appendChild(el('div', ok ? 'ok' : '', (ok ? '✓ ' : '○ ') + x.n + '. ' + x.where + ', ' + x.type.toLowerCase() + ': ' + x.desc + (ok ? '' : ' (' + dgDoneShots(x) + ' of 4 photos)'))); });
+      b.appendChild(bx);
+    } else b.appendChild(el('p', '', 'One damage at a time: pick where and what kind, describe it, then take 4 photos. Each photo turns green before Next.'));
+    if (!open) { var a2 = el('button', 'btn primary shoot', DG.items.length ? '+ Add another damage' : '+ Add damage'); a2.onclick = function () { DG.form = {}; DG.fin = false; render(); }; b.appendChild(a2); }
+    if (DG.fin || DG.items.length) {
+      var n2 = Q_.items.filter(function (x) { return x.van === VAN; }).length + Q_.live;
+      var fb = el('div', n2 ? 'warnbox' : 'findone');
+      fb.appendChild(el('div', 'big', n2 ? 'Sending ' + n2 + ' photo' + (n2 === 1 ? '' : 's') + '. Keep this page open.' : '✓ Damage photos saved'));
+      if (!n2) fb.appendChild(el('p', 'strong', 'Done. Go back: tap ◀ AppSheet at the very top left of the screen (or Close, if you see it). Then pull down to refresh.'));
+      b.appendChild(fb);
+      if (!n2 && !open) { var bk = el('button', 'btn small', 'Back to check out photos'); bk.onclick = function () { location.href = pageLink(false); }; b.appendChild(bk); }
+    }
+  }
   var l = $('list'); l.innerHTML = '';
   if ((i.damage || []).length) {
     l.appendChild(el('b', '', 'Damage photos sent on K' + VAN + ' (newest first)'));
@@ -293,6 +419,7 @@ function renderWalk(b) {
     r.onclick = function () { camOpen(n); }; box.appendChild(r);
   });
   b.appendChild(box);
+  if (Number(VAN) >= 980) { var dg = el('button', 'btn', 'Found damage? Report it with photos'); dg.onclick = function () { location.href = pageLink(true); }; b.appendChild(dg); }
   var rr = el('button', 'btn small', 'Pick from the camera roll instead (fills the steps in order)');
   rr.onclick = function () { rollFill(); }; b.appendChild(rr);
   b.appendChild(el('h3', 'vh', 'Videos'));
@@ -362,7 +489,7 @@ function rollFill() {
 /* ---------- in page camera: the camera stays open. Top: what to shoot and the count. Shutter. Turns green when done. Next. ---------- */
 var CAM = { on: false, stream: null, idx: 0 };
 function camOpen(n) {
-  CAM.idx = Math.max(0, Math.min(STEPS.length - 1, n || 0));
+  CAM.idx = Math.max(0, Math.min(CS().length - 1, n || 0));
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camFallback();
   navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 } } }).then(function (sm) {
     CAM.stream = sm; CAM.on = true;
@@ -372,15 +499,27 @@ function camOpen(n) {
 }
 function camClose() {
   CAM.on = false; try { CAM.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-  CAM.stream = null; $('cam').style.display = 'none'; render();
+  CAM.stream = null; $('cam').style.display = 'none'; DG.on = false; render();
 }
 function camFallback() {   // one photo per tap through the phone camera app
-  var s = STEPS[CAM.idx], sp = planOf(s.it.sec) || { name: s.it.sec, type: 'photo' };
+  var s = CS()[CAM.idx];
+  if (s.dmg) return pick('fCam', { name: 'Damage', type: 'photo', dnote: s.note }, s.it.spot, false, '');
+  var sp = planOf(s.it.sec) || { name: s.it.sec, type: 'photo' };
   pick('fCam', sp, s.it.spot, false, s.hold);
 }
 function camLabel() {
-  var s = STEPS[CAM.idx], ok = stepDone(CAM.idx), have = Math.min(itemHave(s.it), itemNeed(s.it)), need = itemNeed(s.it), nx = STEPS[CAM.idx + 1];
-  $('camT').textContent = s.part + '  ·  step ' + (CAM.idx + 1) + ' of ' + STEPS.length;
+  var L = CS(), s = L[CAM.idx], ok = csDone(CAM.idx), have = Math.min(csHave(s), csNeed(s)), need = csNeed(s), nx = L[CAM.idx + 1];
+  $('camT').textContent = s.part + '  ·  ' + (s.dmg ? 'photo ' : 'step ') + (CAM.idx + 1) + ' of ' + L.length;
+  if (s.dmg) {   // 4 Dec 2026 (Jeff): damage, one shot per step, the green Next is mandatory (no Skip)
+    $('camS').textContent = (ok ? '✓ ' : '') + s.it.label;
+    $('camC').textContent = ok ? 'Done. Tap Next.' : s.tip;
+    $('camTop').className = 'ctop' + (ok ? ' ok' : '');
+    var bd = $('camN'); bd.className = 'cnext' + (ok ? ' ready' : ''); bd.textContent = nx ? 'Next' : 'Done'; bd.style.visibility = ok ? 'visible' : 'hidden';
+    $('camB').style.visibility = CAM.idx > 0 ? 'visible' : 'hidden';
+    $('camShut').disabled = ok; $('camShut').style.opacity = ok ? '.3' : '1';
+    return;
+  }
+  $('camN').style.visibility = 'visible';
   // 4 Dec 2026 (Jeff): name each photo, e.g. Driver side front, middle, third panel, back. One step per spot, the next shot name follows the count.
   var sh = s.it.shots || [], hv = itemHave(s.it);
   $('camS').textContent = ok ? '✓ ' + s.it.label : (sh.length > 1 ? 'Photo ' + (hv + 1) + ': ' + (sh[hv] || s.it.label) : (sh[0] || s.it.label));
@@ -392,23 +531,24 @@ function camLabel() {
   $('camShut').disabled = ok; $('camShut').style.opacity = ok ? '.3' : '1';
 }
 function camShoot() {
-  var v = $('camv'); if (!v.videoWidth || stepDone(CAM.idx)) return;
-  var s = STEPS[CAM.idx], sp = planOf(s.it.sec) || { name: s.it.sec };
+  var v = $('camv'); if (!v.videoWidth || csDone(CAM.idx)) return;
+  var s = CS()[CAM.idx], sp = planOf(s.it.sec) || { name: s.it.sec };
   var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
   var f = $('camF'); f.style.opacity = 1; setTimeout(function () { f.style.opacity = 0; }, 90);
   if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
   var ph = { uid: 'pend' + Math.random(), van: VAN, section: sp.name, spot: s.it.spot, hold: s.hold, pending: true }; Q_.items.push(ph); camLabel();
   c.toBlob(function (blob) {
     Q_.items = Q_.items.filter(function (x) { return x !== ph; });
-    if (blob) { blob.name = 'cam.jpg'; addPhotos([blob], sp.name, s.it.spot, s.hold, function () { if (CAM.on) camLabel(); }); }
+    if (blob) { blob.name = 'cam.jpg'; addPhotos([blob], sp.name, s.it.spot, s.dmg ? '' : s.hold, function () { if (CAM.on) camLabel(); }, s.dmg ? s.note : undefined); }
   }, 'image/jpeg', 0.9);
 }
 function camNext() {
+  if (DG.on) { if (!csDone(CAM.idx)) return; if (CAM.idx >= CS().length - 1) { camClose(); window.scrollTo(0, 0); return; } CAM.idx++; camLabel(); return; }
   releaseKey(STEPS[CAM.idx].hold);
   if (CAM.idx >= STEPS.length - 1) { camClose(); setTimeout(function () { var x = document.querySelector('.vh'); if (x) x.scrollIntoView(); }, 100); return; }
   CAM.idx++; camLabel();
 }
-function camBack() { if (CAM.idx > 0) { releaseKey(STEPS[CAM.idx].hold); CAM.idx--; camLabel(); } }
+function camBack() { if (CAM.idx > 0) { if (!DG.on) releaseKey(STEPS[CAM.idx].hold); CAM.idx--; camLabel(); } }
 var REL = {};   // when each step was last sent; a photo still being prepared at that moment goes straight to the queue
 function releaseKey(k) {
   REL[k] = Date.now();
@@ -475,7 +615,7 @@ function pick(inputId, s, spot, resume, hold) {
   inp.onchange = function () {
     var files = Array.prototype.slice.call(inp.files || []); if (!files.length) return;
     if (s.type === 'video') runVideo(files[0], s.name, !!resume);
-    else addPhotos(files, s.name, spot, hold);
+    else addPhotos(files, s.name, spot, hold, null, s.dnote);
   };
   inp.click();
 }
@@ -510,7 +650,7 @@ function dbLoad() {
   });
 }
 function rec(q) { return { uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: q.tries || 0, err: q.err || '', kind: q.kind, note: q.note, hold: q.hold || '' }; }
-function addPhotos(files, sectionName, spot, hold, done) {
+function addPhotos(files, sectionName, spot, hold, done, noteIn) {
   err('');
   var k = 0;
   var next = function () {
@@ -519,9 +659,9 @@ function addPhotos(files, sectionName, spot, hold, done) {
     shrink(f).then(function (blob) {
       var dm = sectionName === 'Damage';
       var q = { uid: uid(), van: VAN, section: sectionName, spot: spot || '', name: f.name || 'photo.jpg', mime: blob.type || f.type || 'image/jpeg',
-        blob: blob, prep: Date.now() - t1, at: Date.now(), tries: 0, err: '', kind: dm ? 'Damage' : 'Check out', note: dm ? String(st.dmgNote || '').slice(0, 180) : '' };
+        blob: blob, prep: Date.now() - t1, at: Date.now(), tries: 0, err: '', kind: dm ? 'Damage' : 'Check out', note: dm ? String(noteIn != null ? noteIn : (st.dmgNote || '')).slice(0, 200) : '' };
       if (hold && !(REL[hold] > t1)) q.hold = hold;
-      Q_.items.push(q);
+      Q_.items.push(q); if (dm && DGUIDE) dgBump(q.spot);
       return dbDo('readwrite', function (s) { return s.put(rec(q)); });
     }).then(function () { if (!CAM.on) redraw(sectionName); else bar(); pump(); next(); }, function () { next(); });
   };
@@ -575,7 +715,7 @@ function bump(q) {   // count the photo on screen right away, without waiting fo
   i.doneCount = (i.plan || []).filter(function (s) { return s.done; }).length;
 }
 function redraw(sec) {
-  if (DMG && st.info && st.info.open) { var b0 = $('body'), y = window.scrollY, fo = document.activeElement && document.activeElement.id; b0.innerHTML = ''; renderDamage(st.info, b0); bar(); window.scrollTo(0, y); if (fo === 'dmgNote') $('dmgNote').focus(); return; }
+  if (DMG && st.info && st.info.open) { var b0 = $('body'), y = window.scrollY, fo = document.activeElement && document.activeElement.id; b0.innerHTML = ''; renderDamage(st.info, b0); bar(); window.scrollTo(0, y); if (fo && $(fo) && /^(dmgNote|dgDesc)$/.test(fo)) $(fo).focus(); return; }
   if (WALKMODE && CAM.on) { bar(); return; }
   if (WALKMODE && !DMG && st.info && st.info.open && !st.vbusy) { var y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
   var i = st.info, old = $('sec_' + key(sec));
