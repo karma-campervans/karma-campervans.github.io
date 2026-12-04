@@ -2662,6 +2662,12 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       box.appendChild(el('p', '', 'Check each mark against the van, then tap one button.'));
       box.appendChild(btn('Walk around complete, no new damage', 'primary', function () { co.state = 'sign'; svRender(); coToBox(); }));
       box.appendChild(btn('I found more damage', '', function () { co.state = 'found'; svRender(); try { $('svDraw').scrollIntoView({ block: 'start' }); } catch (x) {} }));
+      // 4 Dec 2026 (Jeff 01:10): test vans only (980 and up). Skip VCR marks 4. VCR check out done in Karma Ops with no report and no email,
+      // so a test run can burn through. The server refuses it on a real van.
+      if (Number(VAN) >= 980) box.appendChild(btn('Skip VCR (test van only)', '', function (e) {
+        var b = e && e.target; if (b) b.disabled = true; say('Skipping...');
+        svCall('staffTestSkip', [sv.tok, VAN, 'vcr'], function () { co.skipped = true; say(''); coFinishTest(); });
+      }));
     } else if (co.state === 'sign') {
       box.appendChild(el('p', '', 'Sign with a finger to finish the walk around. The guest signs on their own page at pick up.'));
       box.appendChild(sigBlock('staff', 'Team member signs here'));   // 4 Dec 2026 (Jeff go 3): staff page, staff signature only
@@ -2689,7 +2695,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       box.appendChild(f);
     } else if (co.state === 'closed') {
       var dn = el('div', 'svrow'); dn.style.cssText = 'border:2px solid #1c8a4a;border-radius:10px;padding:14px;margin:8px 0;text-align:center';
-      dn.appendChild(el('div', '', 'VCR saved')).style.cssText = 'font-size:22px;font-weight:800;color:#1c8a4a';
+      dn.appendChild(el('div', '', co.skipped ? 'VCR skipped (test van)' : 'VCR saved')).style.cssText = 'font-size:22px;font-weight:800;color:#1c8a4a';
       dn.appendChild(el('p', '', 'Done. Go back to Karma Ops: tap \u25C0 AppSheet at the very top left of the screen (or Close, if you see it). Then pull down to refresh. 4. VCR check out then shows done.')).style.cssText = 'font-size:18px;font-weight:700';
       dn.appendChild(el('p', 'muted', 'Android: tap Back.'));
       box.appendChild(dn);
