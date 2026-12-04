@@ -298,7 +298,7 @@ function renderWalk(b) {
   b.appendChild(el('h3', 'vh', 'Videos'));
   b.appendChild(el('div', 'note', 'Film the slate first. Videos send as soon as you pick them.'));
   ['Exterior video', 'Interior video'].forEach(function (nm) { var s = planOf(nm); if (s) b.appendChild(section(s)); });
-  var fin = el('button', 'btn primary next', 'Finished: back to Karma Ops');
+  var fin = el('button', 'btn primary next', 'Finished');
   fin.onclick = function () { finish(false); }; b.appendChild(fin);
   var fs = el('div', 'note'); fs.id = 'finMsg'; b.appendChild(fs);
   if (st.fin) setTimeout(st.fin, 0);   // a refresh after a send must not wipe the Finished message
@@ -335,7 +335,7 @@ function finish(force) {
       var m2 = $('finMsg'); if (!m2) return; m2.innerHTML = '';
       var left = vidsLeft().length + STEPS.filter(function (s, k) { return !stepDone(k); }).length;
       var dn = el('div', left ? 'warnbox' : 'findone'); dn.appendChild(el('div', 'big', left ? 'Saved what was taken' : '✓ Photos and video saved'));
-      dn.appendChild(el('p', 'strong', 'Done. Tap Close (top left) and pull down in Karma Ops to refresh.'));
+      dn.appendChild(el('p', 'strong', 'Done. Go back to Karma Ops: tap \u25C0 AppSheet at the very top left of the screen (or Close, if you see it). Then pull down to refresh.'));
       dn.appendChild(el('p', '', 'Your check out is still open there. Android: tap Back.'));
       dn.appendChild(el('p', 'note', left ? 'Photos and video stays open in Karma Ops until the rest is sent.' : 'Pull down to refresh. Photos and video turns done.'));
       m2.appendChild(dn);
