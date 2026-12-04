@@ -85,7 +85,7 @@
   <div id="err" class="err"></div>
   <div id="body"></div>
   <div id="list" class="list"></div>
-  <p class="note">Trial page on test vans. Tap Start photos. The camera stays open: the top says what to shoot, take the photos, it turns green, tap Next. Each step sends in the background while you shoot the next. Then the 2 videos, then Finished. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
+  <p class="note">Tap Start photos. The camera stays open: the top says what to shoot, take the photos, it turns green, tap Next. Each step sends in the background while you shoot the next. Then the 2 videos, then Finished. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
 </main>
 <div id="slate" onclick="this.style.display='none'"></div>
 <div id="cam"><video id="camv" playsinline muted autoplay></video><div id="camF"></div>
@@ -241,7 +241,7 @@ function renderDamage(i, b) {
    Where, type and a description first (all required), then 4 photos, each must turn green before Next:
    wide (where it is on the van), close-up angle 1, close-up angle 2, size (hand or phone beside it).
    Server unchanged: kind and section Damage, spot 'D<n> <shot>', note 'Damage <n>: <where>, <type>. <description> (<shot>)'. ---------- */
-var DGUIDE = DMG && Number(VAN) >= 980;
+var DGUIDE = DMG;   // 4 Dec 2026 00:52 (Jeff 00:46 'all functionality in all vans'): every van. Was: test vans 980 and up.
 var DG_WHERE = ['Front', 'Driver side', 'Rear', 'Passenger side', 'Roof', 'Inside'];
 var DG_TYPE = ['Scratch', 'Dent', 'Crack', 'Chip', 'Tear', 'Stain', 'Other'];
 var DG_SHOTS = [
@@ -419,7 +419,8 @@ function renderWalk(b) {
     r.onclick = function () { camOpen(n); }; box.appendChild(r);
   });
   b.appendChild(box);
-  if (Number(VAN) >= 980) { var dg = el('button', 'btn', 'Found damage? Report it with photos'); dg.onclick = function () { location.href = pageLink(true); }; b.appendChild(dg); }
+  // 4 Dec 2026: damage button on every van (was 980 and up)
+  if (true) { var dg = el('button', 'btn', 'Found damage? Report it with photos'); dg.onclick = function () { location.href = pageLink(true); }; b.appendChild(dg); }
   var rr = el('button', 'btn small', 'Pick from the camera roll instead (fills the steps in order)');
   rr.onclick = function () { rollFill(); }; b.appendChild(rr);
   b.appendChild(el('h3', 'vh', 'Videos'));

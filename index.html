@@ -2705,7 +2705,7 @@ try { if (new URLSearchParams(location.search).get('staff') === '1' && VAN) svOp
       mail.oninput = function () { co.mail = this.value; }; mail.style.cssText = 'width:100%;font-size:16px;padding:8px;margin:8px 0 4px;box-sizing:border-box';
       box.appendChild(mail); box.appendChild(btn('Email the report', '', coEmail));
       box.appendChild(btn('Finish', '', function () {
-        if (Number(VAN) >= 980) { coFinishTest(); return; }   // 4 Dec: test vans go back to the open check out instead of reloading Karma Ops at its home screen
+        coFinishTest(); return;   // 4 Dec 2026 00:52 (Jeff 00:46 'all functionality in all vans'): every van goes back to the open check out. Was: test vans 980 and up only.
         var u = (window.KARMA_CFG && window.KARMA_CFG.floorUrl) || ''; if (u) location.href = u; else say('Finished. Close this page.');
       }));
     }
