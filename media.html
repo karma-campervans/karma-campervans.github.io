@@ -56,6 +56,18 @@
 .stp { padding:8px 10px; border-radius:20px; border:1.5px solid var(--grey); background:#fff; font-size:14px; color:#222; }
 .stp.on { border-color:var(--btn); background:var(--btn); color:#fff; font-weight:700; } .stp.ok { border-color:var(--ok); color:var(--ok); } .stp.on.ok { background:var(--ok); color:#fff; }
 .btn.next { width:100%; padding:16px; font-size:18px; margin-top:6px; }
+#cam { position:fixed; inset:0; background:#000; z-index:20; display:none; flex-direction:column; }
+#camv { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+#camF { position:absolute; inset:0; background:#fff; opacity:0; transition:opacity .08s; pointer-events:none; }
+.ctop { position:relative; background:rgba(0,0,0,.55); color:#fff; padding:calc(env(safe-area-inset-top) + 10px) 16px 10px; }
+#camT { font-size:15px; font-weight:700; text-transform:uppercase; } #camS { font-size:22px; font-weight:700; margin-top:2px; }
+.cbot { position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:space-between; padding:16px 16px calc(env(safe-area-inset-bottom) + 18px); background:rgba(0,0,0,.45); }
+.shut { width:84px; height:84px; border-radius:50%; border:6px solid #fff; background:var(--btn); }
+.shut:active { transform:scale(.92); }
+.cx, .cnext { min-width:96px; padding:12px 10px; border-radius:12px; border:2px solid #fff; background:transparent; color:#fff; font-size:16px; font-weight:700; }
+.cnext.ready { background:var(--ok); border-color:var(--ok); }
+.shots { margin:8px 0 4px; font-size:15px; } .shots div { padding:3px 0; } .shots .ok { color:var(--ok); }
+.btn.shoot { font-size:19px; padding:18px; }
 </style>
 </head>
 <body>
@@ -66,9 +78,13 @@
   <div id="err" class="err"></div>
   <div id="body"></div>
   <div id="list" class="list"></div>
-  <p class="note">Trial page on test vans. Walk around the van one part at a time. Photos stay on the phone until you tap Next, then that part sends in the background, 3 at a time, while you shoot the next part. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
+  <p class="note">Trial page on test vans. Walk around the van one part at a time. Tap Shoot, and the camera stays open: tap, tap, tap, then Next. Each part sends in the background, 3 at a time, while you shoot the next part. Do not finish check out in Karma Ops until the bar at the top says all sent. Videos upload at full quality in 4 MB pieces; if the signal drops, tap Carry on.</p>
 </main>
 <div id="slate" onclick="this.style.display='none'"></div>
+<div id="cam"><video id="camv" playsinline muted autoplay></video><div id="camF"></div>
+  <div class="ctop"><div id="camT"></div><div id="camS"></div></div>
+  <div class="cbot"><button class="cx" onclick="camClose()">Close</button><button class="shut" onclick="camShoot()" aria-label="Take photo"></button><button id="camN" class="cnext" onclick="camNext()">Next</button></div>
+</div>
 <input type="file" id="fCam" accept="image/*" capture="environment">
 <input type="file" id="fRoll" accept="image/*" multiple>
 <input type="file" id="fVidCam" accept="video/*" capture="environment">
@@ -225,6 +241,22 @@ function groupDone(g) {
 function heldIn(g) { return Q_.items.filter(function (q) { return q.van === VAN && q.hold === g.name; }); }
 function stepKey() { return 'kwalk_' + VAN; }
 function setStep(n) { st.step = Math.max(0, Math.min(WALK.length - 1, n)); st.warn = ''; try { localStorage.setItem(stepKey(), String(st.step)); } catch (e) {} render(); window.scrollTo(0, 0); }
+function shareSent(it) { try { return Number(localStorage.getItem('kshare_' + VAN + '_' + key(it.spot)) || 0); } catch (e) { return 0; } }
+function itemHave(it) {   // sent plus on the phone (held, waiting or sending) for this spot
+  var c = itemCount(it), here = waiting(it.sec, it.spot).length;
+  return (it.share ? shareSent(it) : c[0]) + here;
+}
+function itemNeed(it) { return it.share || itemCount(it)[1]; }
+function nextItem(g) {   // the first spot in this part still short, else null
+  if (g.video) return null;
+  for (var k = 0; k < g.items.length; k++) if (itemHave(g.items[k]) < itemNeed(g.items[k])) return g.items[k];
+  return null;
+}
+function partLine(g) {
+  if (g.video) return '';
+  var have = 0, need = 0; g.items.forEach(function (it) { need += itemNeed(it); have += Math.min(itemHave(it), itemNeed(it)); });
+  return have + ' of ' + need;
+}
 function renderWalk(b) {
   var strip = el('div', 'steps');
   WALK.forEach(function (g, n) {
@@ -233,33 +265,98 @@ function renderWalk(b) {
   });
   b.appendChild(strip);
   var g = WALK[st.step], box = el('div', 'sec grp'); box.id = 'grp';
-  box.appendChild(el('h2', '', (st.step + 1) + ' of ' + WALK.length + ': ' + g.name));
+  box.appendChild(el('h2', '', (st.step + 1) + ' of ' + WALK.length + ': ' + g.name + (g.video ? '' : '  ' + partLine(g))));
   box.appendChild(el('div', 'note', g.tip));
   if (g.video) { b.appendChild(box); g.video.forEach(function (n) { var s = planOf(n); if (s) b.appendChild(section(s)); }); }
   else {
+    var ol = el('div', 'shots');
     g.items.forEach(function (it) {
-      var c = itemCount(it), s = planOf(it.sec) || { name: it.sec, type: 'photo' }, w = waiting(it.sec, it.spot).length, mine = Math.min(c[0], it.share || c[1]);
-      var row = el('div', 'part'), ok = it.share ? false : c[0] >= c[1];
-      var need = it.share || c[1];
-      row.appendChild(el('b', '', (ok ? '✓ ' : '') + it.label + ': ' + (it.share ? need + ' photos' : c[0] + ' of ' + need + ' sent') + (w ? ', ' + w + ' on the phone' : '') + c[2]));
-      row.appendChild(buttons(s, it.spot, true, g.name));
-      row.appendChild(thumbs(it.sec, it.spot));
-      box.appendChild(row);
+      var hv = itemHave(it), nd = itemNeed(it);
+      ol.appendChild(el('div', hv >= nd ? 'ok' : '', (hv >= nd ? '✓ ' : '') + it.label + ': ' + Math.min(hv, nd) + ' of ' + nd));
     });
+    box.appendChild(ol);
+    var go = el('button', 'btn primary shoot', nextItem(g) ? 'Shoot ' + g.name : 'Shoot more in ' + g.name);
+    go.onclick = function () { camOpen(); }; box.appendChild(go);
+    var rr = el('button', 'btn small', 'Or pick from the camera roll (fills in order)');
+    rr.onclick = function () { rollFill(g); }; box.appendChild(rr);
+    var th = el('div', 'thumbs'); g.items.forEach(function (it) { Array.prototype.forEach.call(thumbs(it.sec, it.spot).childNodes, function (n) { th.appendChild(n); }); }); box.appendChild(th);
     b.appendChild(box);
   }
   var h = heldIn(g), last = st.step === WALK.length - 1;
-  var nx = el('button', 'btn primary next', last ? (h.length ? 'Send these ' + h.length + ' photos' : 'All parts done') : 'Next: ' + WALK[st.step + 1].name + (h.length ? ' (sends ' + h.length + ')' : ''));
-  nx.onclick = function () {
-    var short = g.video ? [] : g.items.filter(function (it) { if (it.share) return false; var c = itemCount(it); return c[0] + waiting(it.sec, it.spot).length < c[1]; });
-    if (short.length && !st.warn) { st.warn = 'Short: ' + short.map(function (it) { var c = itemCount(it); return it.label + ' ' + (c[0] + waiting(it.sec, it.spot).length) + ' of ' + c[1]; }).join(', ') + '. Tap again to go on anyway.'; render(); return; }
-    release(g); if (!last) setStep(st.step + 1); else { st.warn = ''; render(); }
-  };
-  if (st.warn) b.appendChild(el('div', 'err', st.warn));
+  var nx = el('button', 'btn next', last ? (h.length ? 'Send these ' + h.length + ' photos' : 'All parts done') : 'Next: ' + WALK[st.step + 1].name + (h.length ? ' (sends ' + h.length + ')' : ''));
+  nx.onclick = function () { goNext(); };
   b.appendChild(nx);
 }
+function goNext() {
+  var g = WALK[st.step], last = st.step === WALK.length - 1;
+  release(g); if (!last) setStep(st.step + 1); else render();
+}
+/* camera roll: many photos at once, filled into the part's spots in order */
+function rollFill(g) {
+  var inp = $('fRoll'); inp.value = '';
+  inp.onchange = function () {
+    var files = Array.prototype.slice.call(inp.files || []), k = 0;
+    var one = function () {
+      if (k >= files.length) return;
+      var it = nextItem(g) || g.items[g.items.length - 1], s = planOf(it.sec) || { name: it.sec };
+      addPhotos([files[k++]], s.name, it.spot, g.name, one);
+    };
+    one();
+  };
+  inp.click();
+}
+/* ---------- in page camera (3 Dec 2026, Jeff): camera stays open, tap tap tap, Next. Falls back to the phone camera app if the browser says no. ---------- */
+var CAM = { on: false, stream: null };
+function camOpen() {
+  var g = WALK[st.step]; if (g.video) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camFallback();
+  navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 } } }).then(function (sm) {
+    CAM.stream = sm; CAM.on = true;
+    var v = $('camv'); v.srcObject = sm; v.setAttribute('playsinline', ''); v.muted = true; v.play().catch(function () {});
+    $('cam').style.display = 'flex'; camLabel();
+  }, function () { camFallback(); });
+}
+function camClose() {
+  CAM.on = false; try { CAM.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+  CAM.stream = null; $('cam').style.display = 'none'; render();
+}
+function camFallback() {   // one photo per tap through the phone camera app, still filled in order
+  var g = WALK[st.step], it = nextItem(g) || g.items[g.items.length - 1], s = planOf(it.sec) || { name: it.sec, type: 'photo' };
+  pick('fCam', s, it.spot, false, g.name);
+}
+function camLabel() {
+  var g = WALK[st.step], it = nextItem(g), last = st.step === WALK.length - 1, nx = WALK[st.step + 1];
+  $('camT').textContent = g.name + '  ' + partLine(g);
+  $('camS').textContent = it ? it.label + ': ' + (Math.min(itemHave(it), itemNeed(it)) + 1) + ' of ' + itemNeed(it) : g.name + ' done. Tap Next, or keep shooting extras.';
+  var b = $('camN'); b.className = 'cnext' + (it ? '' : ' ready');
+  b.textContent = last || !nx || nx.video ? 'Done' : 'Next: ' + nx.name;
+}
+function camShoot() {
+  var v = $('camv'), g = WALK[st.step]; if (!v.videoWidth) return;
+  var it = nextItem(g) || g.items[g.items.length - 1], s = planOf(it.sec) || { name: it.sec };
+  var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+  var f = $('camF'); f.style.opacity = 1; setTimeout(function () { f.style.opacity = 0; }, 90);
+  if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
+  CAM.pend = (CAM.pend || 0) + 1;
+  // count it at once so the label moves on before the file is ready
+  var ph = { uid: 'pend' + Math.random(), van: VAN, section: s.name, spot: it.spot, hold: g.name, pending: true }; Q_.items.push(ph); camLabel();
+  c.toBlob(function (blob) {
+    Q_.items = Q_.items.filter(function (x) { return x !== ph; });
+    CAM.pend--;
+    if (blob) { blob.name = 'cam.jpg'; addPhotos([blob], s.name, it.spot, g.name, function () { if (CAM.on) camLabel(); }); }
+  }, 'image/jpeg', 0.9);
+}
+function camNext() {
+  var g = WALK[st.step], nx = WALK[st.step + 1];
+  release(g);
+  if (!nx || nx.video) { st.step = Math.min(WALK.length - 1, st.step + 1); try { localStorage.setItem(stepKey(), String(st.step)); } catch (e) {} camClose(); window.scrollTo(0, 0); return; }
+  st.step++; try { localStorage.setItem(stepKey(), String(st.step)); } catch (e) {}
+  camLabel();
+}
+var REL = {};   // when each part was last sent; a photo still being prepared at that moment goes straight to the queue
 function release(g) {
-  heldIn(g).forEach(function (q) { q.hold = ''; dbDo('readwrite', function (s) { return s.put(rec(q)); }); });
+  REL[g.name] = Date.now();
+  heldIn(g).filter(function (q) { return !q.pending; }).forEach(function (q) { q.hold = ''; dbDo('readwrite', function (s) { return s.put(rec(q)); }); });
   pump();
 }
 function slate() {
@@ -275,7 +372,7 @@ function slate() {
 function waiting(sec, spot) { return Q_.items.filter(function (q) { return q.van === VAN && q.section === sec && (spot == null || q.spot === spot); }); }
 function thumbs(sec, spot) {
   var box = el('div', 'thumbs'); box.id = 'th_' + key(sec) + '_' + key(spot);
-  waiting(sec, spot).forEach(function (q) {
+  waiting(sec, spot).filter(function (q) { return !q.pending; }).forEach(function (q) {
     var s = el('span', q.busy ? 'go' : (q.err ? 'bad' : '')), im = el('img');
     if (!q.url) try { q.url = URL.createObjectURL(q.blob); } catch (e) {}
     im.src = q.url || ''; s.appendChild(im); s.appendChild(el('i', '', q.busy ? 'sending' : (q.err ? 'retry' : (q.hold ? 'held' : 'waiting')))); box.appendChild(s);
@@ -356,20 +453,20 @@ function dbLoad() {
   });
 }
 function rec(q) { return { uid: q.uid, van: q.van, section: q.section, spot: q.spot, name: q.name, mime: q.mime, blob: q.blob, prep: q.prep, at: q.at, tries: q.tries || 0, err: q.err || '', kind: q.kind, note: q.note, hold: q.hold || '' }; }
-function addPhotos(files, sectionName, spot, hold) {
+function addPhotos(files, sectionName, spot, hold, done) {
   err('');
   var k = 0;
   var next = function () {
-    if (k >= files.length) return;
+    if (k >= files.length) { if (done) done(); return; }
     var f = files[k++], t1 = Date.now();
     shrink(f).then(function (blob) {
       var dm = sectionName === 'Damage';
       var q = { uid: uid(), van: VAN, section: sectionName, spot: spot || '', name: f.name || 'photo.jpg', mime: blob.type || f.type || 'image/jpeg',
         blob: blob, prep: Date.now() - t1, at: Date.now(), tries: 0, err: '', kind: dm ? 'Damage' : 'Check out', note: dm ? String(st.dmgNote || '').slice(0, 180) : '' };
-      if (hold) q.hold = hold;
+      if (hold && !(REL[hold] > t1)) q.hold = hold;
       Q_.items.push(q);
       return dbDo('readwrite', function (s) { return s.put(rec(q)); });
-    }).then(function () { redraw(sectionName); pump(); next(); }, function () { next(); });
+    }).then(function () { if (!CAM.on) redraw(sectionName); else bar(); pump(); next(); }, function () { next(); });
   };
   next();
 }
@@ -377,7 +474,7 @@ function pump() {
   if (!st.tok) return;
   clearTimeout(Q_.timer);
   while (Q_.live < PAR) {
-    var now = Date.now(), q = Q_.items.filter(function (x) { return !x.busy && !x.hold && !(x.waitUntil > now) && !x.stop; })[0];
+    var now = Date.now(), q = Q_.items.filter(function (x) { return !x.busy && !x.hold && !x.pending && !(x.waitUntil > now) && !x.stop; })[0];
     if (!q) break;
     send(q);
   }
@@ -410,6 +507,7 @@ function send(q) {
 }
 function bump(q) {   // count the photo on screen right away, without waiting for the server read
   var i = st.info; if (!i || q.van !== VAN) return;
+  if (q.section === 'Roof' && q.spot) try { var kk = 'kshare_' + VAN + '_' + key(q.spot); localStorage.setItem(kk, String((Number(localStorage.getItem(kk)) || 0) + 1)); } catch (e) {}
   if (q.kind === 'Damage') { (i.damage = i.damage || []).unshift({ note: q.note, at: 'just now', by: (i.who && i.who.name) || '', file: '' }); return; }
   (i.plan || []).forEach(function (s) {
     if (s.name !== q.section) return;
@@ -421,6 +519,7 @@ function bump(q) {   // count the photo on screen right away, without waiting fo
 }
 function redraw(sec) {
   if (DMG && st.info && st.info.open) { var b0 = $('body'), y = window.scrollY, fo = document.activeElement && document.activeElement.id; b0.innerHTML = ''; renderDamage(st.info, b0); bar(); window.scrollTo(0, y); if (fo === 'dmgNote') $('dmgNote').focus(); return; }
+  if (WALKMODE && CAM.on) { bar(); return; }
   if (WALKMODE && !DMG && st.info && st.info.open && !st.vbusy) { var y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
   var i = st.info, old = $('sec_' + key(sec));
   if (!i || !old) { bar(); return; }
