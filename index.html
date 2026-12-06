@@ -377,8 +377,8 @@
   <a class="btn" id="emNow" href="#"></a>
   <a class="btn" id="emNow2" href="#" style="display:none"></a>
   <p class="muted"><a id="emText" href="#"></a></p>
-  <p class="muted">Emergency line: 24 hours a day, 7 days a week. If we are not immediately available, we will do our best to get in touch with you right away.</p>
-  <p class="muted">Office line, 8:30 am to 5:00 pm Calgary time: <a class="tf" href="#" style="white-space:nowrap"></a></p>
+  <p class="muted" id="emLine" style="display:none">Emergency line: 7 days a week, 8:00 am to 10:00 pm Pacific time.</p>
+  <p class="muted">Office line, Monday to Friday, 8:00 am to 4:00 pm Pacific time: <a class="tf" href="#" style="white-space:nowrap"></a></p>
   <h2>At the scene</h2>
   <ul class="em-steps">
     <li>Check for injuries and give first aid. Get to a safe place.</li>
@@ -499,8 +499,8 @@ PACKS.de = { name: 'Deutsch', locale: 'de-DE', thousands: '.',
     "Stay calm and make sure you are safe.": "Ruhe bewahren und in Sicherheit bringen.",
     "Call 911 for medical, fire or police.": "911 anrufen: Rettungsdienst, Feuerwehr oder Polizei.",
     "Call or text Karma on the number below. If we are not available, leave a message and text or WhatsApp the same number.": "Karma unter der unten angegebenen Nummer anrufen oder texten. Niemand erreichbar? Nachricht hinterlassen und zusätzlich eine SMS oder WhatsApp an dieselbe Nummer senden.",
-    "Emergency line: 24 hours a day, 7 days a week. If we are not immediately available, we will do our best to get in touch with you right away.": "Notfallnummer: rund um die Uhr, 7 Tage die Woche. Nicht sofort erreichbar? Wir melden uns schnellstmöglich zurück.",
-    "Office line, 8:30 am to 5:00 pm Calgary time:": "Büro, 8:30 bis 17:00 Uhr (Ortszeit Calgary):",
+    "Emergency line: 7 days a week, 8:00 am to 10:00 pm Pacific time.": "Notfallnummer: 7 Tage die Woche, 8:00 bis 22:00 Uhr pazifische Zeit.",
+    "Office line, Monday to Friday, 8:00 am to 4:00 pm Pacific time:": "Büro, Montag bis Freitag, 8:00 bis 16:00 Uhr pazifische Zeit:",
     "At the scene": "Am Unfallort",
     "Check for injuries and give first aid. Get to a safe place.": "Prüfen Sie, ob jemand verletzt ist, und leisten Sie Erste Hilfe. Begeben Sie sich an einen sicheren Ort.",
     "Take photos and videos.": "Machen Sie Fotos und Videos.",
@@ -539,7 +539,7 @@ PACKS.de = { name: 'Deutsch', locale: 'de-DE', thousands: '.',
     "A photo did not upload. Add it again.": "Ein Foto wurde nicht hochgeladen. Fügen Sie es erneut hinzu.", "That photo could not be read.": "Dieses Foto konnte nicht gelesen werden.",
     "Photos are still uploading. Wait a moment.": "Fotos werden noch hochgeladen. Bitte warten Sie einen Moment.", "Please tell us what you see.": "Bitte beschreiben Sie, was Sie sehen.",
     "Could not send. Try again.": "Senden nicht möglich. Bitte versuchen Sie es erneut.", "Returned": "Zurückgegeben", "Report sent": "Bericht gesendet",
-    "Call Karma:": "Karma anrufen:", "Weekdays, call Karma:": "Montag bis Freitag, Karma anrufen:", "Weekends, call Karma:": "Samstag und Sonntag, Karma anrufen:",
+    "Call Karma:": "Karma anrufen:", "Call the Karma emergency line:": "Karma-Notfallnummer anrufen:", "Weekdays, call Karma:": "Montag bis Freitag, Karma anrufen:", "Weekends, call Karma:": "Samstag und Sonntag, Karma anrufen:",
     "Text or WhatsApp works on the same numbers.": "SMS und WhatsApp funktionieren unter denselben Nummern.", "Broken down?": "Bei einer Panne:", "Your trip": "Ihre Reise",
     // v14 (3 Nov 2026), machine quality, for the German reviewer
     "Start": "Startseite", "Staff login": "Mitarbeiter-Anmeldung", "Text or WhatsApp": "SMS oder WhatsApp",
@@ -738,8 +738,8 @@ PACKS.es = { name: 'Español', locale: 'es-ES', thousands: '.',
     "Stay calm and make sure you are safe.": "Mantenga la calma y póngase a salvo.",
     "Call 911 for medical, fire or police.": "Llame al 911 para ayuda médica, bomberos o policía.",
     "Call or text Karma on the number below. If we are not available, leave a message and text or WhatsApp the same number.": "Llame o escriba a Karma al número de abajo. Si no estamos disponibles, deje un mensaje y escriba por SMS o WhatsApp al mismo número.",
-    "Emergency line: 24 hours a day, 7 days a week. If we are not immediately available, we will do our best to get in touch with you right away.": "Línea de emergencia: las 24 horas, los 7 días de la semana. Si no podemos atenderle de inmediato, haremos todo lo posible por contactarle cuanto antes.",
-    "Office line, 8:30 am to 5:00 pm Calgary time:": "Línea de la oficina, de 8:30 a 17:00, hora de Calgary:",
+    "Emergency line: 7 days a week, 8:00 am to 10:00 pm Pacific time.": "Línea de emergencia: los 7 días de la semana, de 8:00 a 22:00, hora del Pacífico.",
+    "Office line, Monday to Friday, 8:00 am to 4:00 pm Pacific time:": "Línea de la oficina, de lunes a viernes, de 8:00 a 16:00, hora del Pacífico:",
     "At the scene": "En el lugar del accidente",
     "Check for injuries and give first aid. Get to a safe place.": "Compruebe si hay heridos y preste primeros auxilios. Vaya a un lugar seguro.",
     "Take photos and videos.": "Tome fotos y videos.",
@@ -776,7 +776,7 @@ PACKS.es = { name: 'Español', locale: 'es-ES', thousands: '.',
     "A photo did not upload. Add it again.": "Una foto no se subió. Añádala de nuevo.", "That photo could not be read.": "No se pudo leer esa foto.",
     "Photos are still uploading. Wait a moment.": "Las fotos todavía se están subiendo. Espere un momento.", "Please tell us what you see.": "Cuéntenos qué ve, por favor.",
     "Could not send. Try again.": "No se pudo enviar. Inténtelo de nuevo.", "Returned": "Devuelto", "Report sent": "Informe enviado",
-    "Call Karma:": "Llamar a Karma:", "Weekdays, call Karma:": "De lunes a viernes, llame a Karma:", "Weekends, call Karma:": "Sábado y domingo, llame a Karma:",
+    "Call Karma:": "Llamar a Karma:", "Call the Karma emergency line:": "Llamar a la línea de emergencia de Karma:", "Weekdays, call Karma:": "De lunes a viernes, llame a Karma:", "Weekends, call Karma:": "Sábado y domingo, llame a Karma:",
     "Text or WhatsApp works on the same numbers.": "Los mensajes de texto y WhatsApp funcionan en los mismos números.", "Broken down?": "¿Avería?", "Your trip": "Su viaje"
   },
   M: {
@@ -868,8 +868,8 @@ PACKS.fr = { name: 'Français', locale: 'fr-CA', thousands: ' ',
     "Stay calm and make sure you are safe.": "Restez calme et mettez-vous en sécurité.",
     "Call 911 for medical, fire or police.": "Appelez le 911 pour une urgence médicale, un incendie ou la police.",
     "Call or text Karma on the number below. If we are not available, leave a message and text or WhatsApp the same number.": "Appelez Karma ou envoyez-lui un texto au numéro ci-dessous. Si nous ne sommes pas disponibles, laissez un message et envoyez un texto ou un message WhatsApp au même numéro.",
-    "Emergency line: 24 hours a day, 7 days a week. If we are not immediately available, we will do our best to get in touch with you right away.": "Ligne d'urgence : 24 h sur 24, 7 jours sur 7. Si nous ne sommes pas joignables immédiatement, nous ferons de notre mieux pour vous répondre sans tarder.",
-    "Office line, 8:30 am to 5:00 pm Calgary time:": "Ligne du bureau, de 8 h 30 à 17 h, heure de Calgary :",
+    "Emergency line: 7 days a week, 8:00 am to 10:00 pm Pacific time.": "Ligne d'urgence : 7 jours sur 7, de 8 h à 22 h, heure du Pacifique.",
+    "Office line, Monday to Friday, 8:00 am to 4:00 pm Pacific time:": "Ligne du bureau, du lundi au vendredi, de 8 h à 16 h, heure du Pacifique :",
     "At the scene": "Sur les lieux",
     "Check for injuries and give first aid. Get to a safe place.": "Vérifiez s'il y a des blessés et donnez les premiers soins. Mettez-vous à l'abri.",
     "Take photos and videos.": "Prenez des photos et des vidéos.",
@@ -906,7 +906,7 @@ PACKS.fr = { name: 'Français', locale: 'fr-CA', thousands: ' ',
     "A photo did not upload. Add it again.": "Une photo n'a pas été téléversée. Ajoutez-la de nouveau.", "That photo could not be read.": "Cette photo n'a pas pu être lue.",
     "Photos are still uploading. Wait a moment.": "Les photos sont en cours de téléversement. Patientez un instant.", "Please tell us what you see.": "Veuillez nous dire ce que vous voyez.",
     "Could not send. Try again.": "Envoi impossible. Réessayez.", "Returned": "Retourné", "Report sent": "Rapport envoyé",
-    "Call Karma:": "Appeler Karma :", "Weekdays, call Karma:": "En semaine, appelez Karma :", "Weekends, call Karma:": "Fin de semaine, appelez Karma :",
+    "Call Karma:": "Appeler Karma :", "Call the Karma emergency line:": "Appeler la ligne d'urgence de Karma :", "Weekdays, call Karma:": "En semaine, appelez Karma :", "Weekends, call Karma:": "Fin de semaine, appelez Karma :",
     "Text or WhatsApp works on the same numbers.": "Les textos et WhatsApp fonctionnent aux mêmes numéros.", "Broken down?": "En panne?", "Your trip": "Votre voyage"
   },
   M: {
@@ -1217,8 +1217,13 @@ function fillEmergency() {
   function setCall(el, label, num) { el.textContent = tr(label) + ' ' + num; el.href = 'tel:' + num.replace(/\D/g, ''); el.setAttribute('target', '_top'); }
   b.style.display = 'none';
   // v14 (3 Nov 2026): Karma has one customer number (toll free) every day; the old weekend number is retired. wd is no longer used.
-  setCall(a, 'Call Karma:', CFG.tollFree);
-  if (CFG.textWeekday) { t.textContent = M('orText', CFG.textWeekday); t.href = 'sms:' + CFG.textWeekday.replace(/\D/g, ''); }
+  // 4 Dec 2026 (Kirsten via Jeff, "Only while on hire"): the emergency line shows only while this van is on hire
+  // (server onHire flag, or a renter logged in on this phone). Everyone else sees 911 and the office line.
+  var hire = !!(CFG.onHire || session), emNum = String(CFG.emergency || EMERGENCY_FALLBACK);
+  var num = hire ? emNum : CFG.tollFree, txt = hire ? emNum : CFG.textWeekday;
+  setCall(a, hire ? 'Call the Karma emergency line:' : 'Call Karma:', num);
+  $('emLine').style.display = hire ? '' : 'none';
+  if (txt) { t.textContent = M('orText', txt); t.href = 'sms:' + txt.replace(/\D/g, ''); }
   else { t.textContent = ''; t.removeAttribute('href'); }
   t.setAttribute('target', '_top');
   fillBroken();
@@ -2830,6 +2835,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbysIXKLf0PTr4VguvCpen_KmR
 var FLOOR_APP_URL = 'https://www.appsheet.com/start/3f1e2900-c3f4-46a2-89b3-ec29ed4eb0e2';   // Karma Ops floor app
 var FLOOR_APP_VAN_VIEW = 'Vans_Detail';
 var FALLBACK_PHONE = '877-312-3037';
+var EMERGENCY_FALLBACK = '403-875-5555';   // 4 Dec 2026: emergency and accident line, 7 days, 8 am to 10 pm Pacific
 
 (function () {
   var qs = new URLSearchParams(location.search);
@@ -2894,6 +2900,7 @@ var FALLBACK_PHONE = '877-312-3037';
       van: van, label: van ? 'K' + van : '', vanUnknown: !!rawVan && !van,
       rentUrl: 'https://karmacampervans.com/rv-rentals',
       tollFree: '877-312-3037', textWeekday: '877-312-3037', email: 'hello@karmacampervans.com',
+      emergency: '403-875-5555', onHire: /[?&]hire=1/.test(location.search),   // mock only: add &hire=1 to see the on hire version
       odoKm: 8, modelYear: '', calgaryTz: 'America/Regina'
     };
   }
